@@ -9,6 +9,7 @@ import 'package:http/http.dart' as http;
 import 'package:web_socket_channel/web_socket_channel.dart';
 
 import '../config.dart';
+import 'local_cache.dart';
 import 'models.dart';
 import 'repository.dart';
 
@@ -19,9 +20,15 @@ class TbSession {
 }
 
 class ThingsBoardRepository implements HuertaRepository {
-  ThingsBoardRepository._(this._client, this._session, this._user, this._device, this.onSession);
+  ThingsBoardRepository._(this._client, this._session, this._user, this._device, this.onSession, this._cache,
+      {bool reachable = true})
+      // ignore: prefer_initializing_formals
+      : _reachable = reachable;
 
   final http.Client _client;
+  final LocalCache _cache;
+  bool _reachable;
+  final _reachCtrl = StreamController<bool>.broadcast();
   TbSession _session;
   final Map<String, dynamic> _user;
   final DeviceInfo _device;
@@ -52,8 +59,25 @@ class ThingsBoardRepository implements HuertaRepository {
   /// Abre el repositorio con una sesión existente: obtiene el usuario y
   /// busca el dispositivo configurado.
   static Future<ThingsBoardRepository> open(TbSession session,
-      {required void Function(TbSession) onSession, http.Client? client}) async {
+      {required void Function(TbSession) onSession, http.Client? client, LocalCache? cache}) async {
     final c = client ?? http.Client();
+    final store = cache ?? LocalCache.memory;
+    try {
+      return await _openOnline(session, onSession, c, store);
+    } on AppException catch (e) {
+      // Sin Internet: se abre con el último perfil guardado para no cerrar
+      // la sesión del usuario en campo.
+      final profile = await store.get('profile');
+      if (!e.network || profile == null) rethrow;
+      return ThingsBoardRepository._(
+          c, session, (profile['user'] as Map).cast<String, dynamic>(),
+          DeviceInfo(id: profile['deviceId'] as String, name: profile['deviceName'] as String),
+          onSession, store, reachable: false);
+    }
+  }
+
+  static Future<ThingsBoardRepository> _openOnline(
+      TbSession session, void Function(TbSession) onSession, http.Client c, LocalCache store) async {
     var s = session;
     Future<http.Response> authGet(Uri u) => _send(() => c.get(u, headers: {'X-Authorization': 'Bearer ${s.token}'}));
 
@@ -80,9 +104,13 @@ class ThingsBoardRepository implements HuertaRepository {
       throw const AppException('Tu usuario no tiene asignado el dispositivo '
           '"${AppConfig.deviceName}". Pide que lo asignen a tu cliente en ThingsBoard.');
     }
-    final repo = ThingsBoardRepository._(
-        c, s, user, DeviceInfo(id: dev['id']['id'] as String, name: dev['name'] as String), onSession);
-    return repo;
+    await store.put('profile', {
+      'user': {for (final k in ['email', 'firstName', 'lastName', 'authority']) k: user[k]},
+      'deviceId': dev['id']['id'],
+      'deviceName': dev['name'],
+    });
+    return ThingsBoardRepository._(
+        c, s, user, DeviceInfo(id: dev['id']['id'] as String, name: dev['name'] as String), onSession, store);
   }
 
   static Future<TbSession> _refresh(http.Client c, TbSession s) async {
@@ -113,11 +141,11 @@ class ThingsBoardRepository implements HuertaRepository {
     try {
       return await f().timeout(const Duration(seconds: 15));
     } on SocketException {
-      throw const AppException('Sin conexión a Internet');
+      throw const AppException('Sin conexión a Internet', network: true);
     } on TimeoutException {
-      throw const AppException('El servidor tardó demasiado en responder');
+      throw const AppException('El servidor tardó demasiado en responder', network: true);
     } on http.ClientException {
-      throw const AppException('No se pudo conectar con ThingsBoard');
+      throw const AppException('No se pudo conectar con ThingsBoard', network: true);
     }
   }
 
@@ -141,13 +169,31 @@ class ThingsBoardRepository implements HuertaRepository {
       return _send(() => method == 'GET' ? _client.get(uri, headers: h) : _client.post(uri, headers: h, body: b));
     }
 
-    var res = await go();
-    if (res.statusCode == 401) {
-      _session = await _refresh(_client, _session);
-      onSession(_session);
-      res = await go();
+    try {
+      var res = await go();
+      if (res.statusCode == 401) {
+        _session = await _refresh(_client, _session);
+        onSession(_session);
+        res = await go();
+      }
+      _setReachable(true);
+      return res;
+    } on AppException catch (e) {
+      if (e.network) _setReachable(false);
+      rethrow;
     }
-    return res;
+  }
+
+  void _setReachable(bool v) {
+    if (v == _reachable) return;
+    _reachable = v;
+    if (!_reachCtrl.isClosed) _reachCtrl.add(v);
+  }
+
+  @override
+  Stream<bool> serverReachable() async* {
+    yield _reachable;
+    yield* _reachCtrl.stream;
   }
 
   Future<dynamic> _getJson(String path, [Map<String, String>? query]) async {
@@ -199,6 +245,7 @@ class ThingsBoardRepository implements HuertaRepository {
     if (values.isEmpty) return;
     _last = _last.merge(values);
     _telemetry?.add(_last);
+    _cache.put('telemetry', _last.toJson());
   }
 
   @override
@@ -212,10 +259,16 @@ class ThingsBoardRepository implements HuertaRepository {
   }
 
   Future<void> _start() async {
+    final saved = await _cache.get('telemetry');
+    if (saved != null && _last.updatedAt == null) {
+      _last = Telemetry.fromJson((saved as Map).cast<String, dynamic>());
+      _telemetry?.add(_last);
+    }
     try {
       await _loadLatest();
     } catch (e) {
-      _telemetry?.addError(e);
+      // Con datos guardados no se muestra error: el aviso de conexión basta.
+      if (_last.updatedAt == null) _telemetry?.addError(e);
     }
     _connectWs();
   }
@@ -243,6 +296,7 @@ class ThingsBoardRepository implements HuertaRepository {
       ch.stream.listen((msg) {
         final j = jsonDecode(msg as String) as Map<String, dynamic>;
         if ((j['errorCode'] ?? 0) != 0) return;
+        _setReachable(true);
         final data = j['data'];
         if (data is Map<String, dynamic>) _emit(_parseTs(data));
       }, onError: (_) => _fallback(), onDone: _fallback, cancelOnError: true);
@@ -313,6 +367,18 @@ class ThingsBoardRepository implements HuertaRepository {
 
   @override
   Future<List<AlarmItem>> alarms() async {
+    try {
+      final list = await _fetchAlarms();
+      await _cache.put('alarms', [for (final a in list) a.toJson()]);
+      return list;
+    } on AppException catch (e) {
+      final saved = await _cache.get('alarms');
+      if (!e.network || saved == null) rethrow;
+      return [for (final a in saved as List) AlarmItem.fromJson((a as Map).cast<String, dynamic>())];
+    }
+  }
+
+  Future<List<AlarmItem>> _fetchAlarms() async {
     final j = await _getJson('/api/alarm/DEVICE/$_id', {
       'pageSize': '50',
       'page': '0',
@@ -409,6 +475,18 @@ class ThingsBoardRepository implements HuertaRepository {
 
   @override
   Future<List<RfidCard>> rfidCards() async {
+    try {
+      final cards = await _fetchCards();
+      await _cache.put('rfid_cards', [for (final c in cards) c.toJson()]);
+      return cards;
+    } on AppException catch (e) {
+      final saved = await _cache.get('rfid_cards');
+      if (!e.network || saved == null) rethrow;
+      return [for (final c in saved as List) RfidCard.fromJson((c as Map).cast<String, dynamic>())];
+    }
+  }
+
+  Future<List<RfidCard>> _fetchCards() async {
     final attrs = await _getJson('/api/plugins/telemetry/DEVICE/$_id/values/attributes/SHARED_SCOPE',
         {'keys': 'rfid_cards'}) as List;
     if (attrs.isEmpty) return [];
@@ -425,6 +503,7 @@ class ThingsBoardRepository implements HuertaRepository {
   Future<void> close() async {
     _closed = true;
     _pollTimer?.cancel();
+    await _reachCtrl.close();
     await _ws?.sink.close();
     await _telemetry?.close();
     _client.close();

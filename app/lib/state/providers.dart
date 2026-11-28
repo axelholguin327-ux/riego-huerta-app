@@ -8,14 +8,19 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../config.dart';
 import '../data/demo_repository.dart';
+import '../data/local_cache.dart';
 import '../data/models.dart';
 import '../data/repository.dart';
 import '../data/thingsboard_repository.dart';
+import '../services/notifications.dart';
 
 // ------------------------------------------------------------------ sesión ---
 
 const _storage = FlutterSecureStorage();
 const _sessionKey = 'tb_session';
+
+/// Caché local (se abre una sola vez).
+final Future<LocalCache> _cache = LocalCache.open();
 
 /// Repositorio activo: null = sin sesión.
 class AuthController extends AsyncNotifier<HuertaRepository?> {
@@ -29,6 +34,7 @@ class AuthController extends AsyncNotifier<HuertaRepository?> {
       return await ThingsBoardRepository.open(
         TbSession(j['token'] as String, j['refreshToken'] as String),
         onSession: _save,
+        cache: await _cache,
       );
     } catch (_) {
       try {
@@ -44,7 +50,7 @@ class AuthController extends AsyncNotifier<HuertaRepository?> {
   /// Inicia sesión con un usuario de ThingsBoard. Lanza [AppException] si falla.
   Future<void> login(String email, String password) async {
     final session = await ThingsBoardRepository.login(email, password);
-    final repo = await ThingsBoardRepository.open(session, onSession: _save);
+    final repo = await ThingsBoardRepository.open(session, onSession: _save, cache: await _cache);
     await _save(session);
     state = AsyncData(repo);
   }
@@ -54,6 +60,7 @@ class AuthController extends AsyncNotifier<HuertaRepository?> {
   Future<void> logout() async {
     await state.value?.close();
     await _storage.delete(key: _sessionKey);
+    await (await _cache).clear();
     state = const AsyncData(null);
   }
 }
@@ -82,8 +89,13 @@ final nodeOnlineProvider = Provider<bool>((ref) {
   final t = ref.watch(telemetryProvider).value;
   final now = ref.watch(clockProvider).value ?? DateTime.now();
   if (ref.watch(repoProvider).isDemo) return true;
+  // Sin conexión al servidor no se pueden confirmar comandos.
+  if (ref.watch(serverReachableProvider).value == false) return false;
   return t != null && t.isOnline(now, AppConfig.offlineAfter);
 });
+
+/// false cuando el teléfono no logra comunicarse con ThingsBoard.
+final serverReachableProvider = StreamProvider<bool>((ref) => ref.watch(repoProvider).serverReachable());
 
 final deviceProvider = FutureProvider<DeviceInfo>((ref) => ref.watch(repoProvider).device());
 
@@ -91,19 +103,38 @@ final deviceProvider = FutureProvider<DeviceInfo>((ref) => ref.watch(repoProvide
 
 class AlarmsController extends AsyncNotifier<List<AlarmItem>> {
   Timer? _timer;
+  Set<String>? _knownActive; // alarmas activas ya vistas (para notificar solo las nuevas)
 
   @override
-  Future<List<AlarmItem>> build() {
+  Future<List<AlarmItem>> build() async {
     final repo = ref.watch(repoProvider);
     _timer?.cancel();
     _timer = Timer.periodic(const Duration(seconds: 30), (_) => refresh());
     ref.onDispose(() => _timer?.cancel());
-    return repo.alarms();
+    _knownActive = null;
+    final list = await repo.alarms();
+    _notifyNew(list);
+    return list;
   }
 
   Future<void> refresh() async {
     final repo = ref.read(repoProvider);
-    state = await AsyncValue.guard(repo.alarms);
+    final next = await AsyncValue.guard(repo.alarms);
+    if (next.hasValue) _notifyNew(next.value!);
+    // Si falla una actualización, se conserva la lista anterior.
+    if (next.hasValue || !state.hasValue) state = next;
+  }
+
+  void _notifyNew(List<AlarmItem> list) {
+    final active = {for (final a in list) if (a.isActive && !a.isAcknowledged) a.id};
+    final known = _knownActive;
+    _knownActive = active;
+    if (known == null) return; // primera carga: no notificar lo que ya existía
+    for (final a in list) {
+      if (active.contains(a.id) && !known.contains(a.id)) {
+        AlarmNotifier.instance.showAlarm(a, AppConfig.deviceName);
+      }
+    }
   }
 
   Future<void> acknowledge(String id) async {

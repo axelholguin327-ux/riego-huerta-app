@@ -41,6 +41,33 @@ class Telemetry {
   bool isOnline(DateTime now, Duration offlineAfter) =>
       updatedAt != null && now.difference(updatedAt!) < offlineAfter;
 
+  // Para la caché local.
+  Map<String, dynamic> toJson() => {
+        'tempC': tempC, 'humAmb': humAmb, 'soil1': soil1, 'soil2': soil2,
+        'valve1': valve1, 'valve2': valve2, 'pump': pump, 'mode': mode, 'threshold': threshold,
+        'updatedAt': updatedAt?.millisecondsSinceEpoch, 'rfidUid': rfidUid, 'rfidOk': rfidOk,
+        'rfidAt': rfidAt?.millisecondsSinceEpoch,
+      };
+
+  factory Telemetry.fromJson(Map<String, dynamic> j) {
+    DateTime? dt(String k) => j[k] == null ? null : DateTime.fromMillisecondsSinceEpoch(j[k] as int);
+    return Telemetry(
+      tempC: (j['tempC'] as num?)?.toDouble(),
+      humAmb: (j['humAmb'] as num?)?.toDouble(),
+      soil1: j['soil1'] as int?,
+      soil2: j['soil2'] as int?,
+      valve1: j['valve1'] as bool? ?? false,
+      valve2: j['valve2'] as bool? ?? false,
+      pump: j['pump'] as bool? ?? false,
+      mode: j['mode'] as String? ?? 'manual',
+      threshold: j['threshold'] as int? ?? 50,
+      updatedAt: dt('updatedAt'),
+      rfidUid: j['rfidUid'] as String?,
+      rfidOk: j['rfidOk'] as bool?,
+      rfidAt: dt('rfidAt'),
+    );
+  }
+
   /// Combina valores recibidos de ThingsBoard ({clave: [ts, valor]}) con el
   /// estado actual. Solo cambia lo que viene en el mensaje.
   Telemetry merge(Map<String, (int, String)> v) {
@@ -122,6 +149,21 @@ class AlarmItem {
         _ => AlarmState.activeUnack,
       };
 
+  Map<String, dynamic> toJson() => {
+        'id': id, 'type': type, 'severity': severity, 'state': state.name,
+        'createdAt': createdAt.millisecondsSinceEpoch, 'clearedAt': clearedAt?.millisecondsSinceEpoch, 'detail': detail,
+      };
+
+  factory AlarmItem.fromJson(Map<String, dynamic> j) => AlarmItem(
+        id: j['id'] as String,
+        type: j['type'] as String,
+        severity: j['severity'] as String,
+        state: AlarmState.values.byName(j['state'] as String),
+        createdAt: DateTime.fromMillisecondsSinceEpoch(j['createdAt'] as int),
+        clearedAt: j['clearedAt'] == null ? null : DateTime.fromMillisecondsSinceEpoch(j['clearedAt'] as int),
+        detail: j['detail'] as String?,
+      );
+
   AlarmItem copyWith({AlarmState? state}) => AlarmItem(
       id: id, type: type, severity: severity, state: state ?? this.state,
       createdAt: createdAt, clearedAt: clearedAt, detail: detail);
@@ -179,7 +221,10 @@ class RfidCard {
 /// Error de comunicación con un mensaje entendible para el usuario.
 class AppException implements Exception {
   final String message;
-  const AppException(this.message);
+
+  /// true si el error es por falta de conexión (no por permisos o datos).
+  final bool network;
+  const AppException(this.message, {this.network = false});
   @override
   String toString() => message;
 }

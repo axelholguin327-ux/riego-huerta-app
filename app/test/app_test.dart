@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:huerta_manzanos/config.dart';
+import 'package:huerta_manzanos/data/local_cache.dart';
 import 'package:huerta_manzanos/data/models.dart';
 import 'package:huerta_manzanos/data/thingsboard_repository.dart';
 import 'package:huerta_manzanos/main.dart';
@@ -171,6 +172,45 @@ void main() {
 
       final cards = await repo.rfidCards();
       expect(cards.single.uid, 'SIM00001');
+    });
+  });
+
+  group('Sin conexión (caché local)', () {
+    test('abre con el perfil guardado y muestra las alarmas guardadas', () async {
+      final cache = LocalCache.memory;
+      await cache.clear();
+      final online = fakeThingsBoard();
+      final s = await ThingsBoardRepository.login('enc@huerta.mx', 'bien', client: online);
+      final repo = await ThingsBoardRepository.open(s, onSession: (_) {}, client: online, cache: cache);
+      expect(await repo.alarms(), hasLength(2)); // se guardan en caché
+
+      // Ahora el teléfono se queda sin Internet.
+      final offline = MockClient((_) async => throw http.ClientException('sin red'));
+      final repo2 = await ThingsBoardRepository.open(s, onSession: (_) {}, client: offline, cache: cache);
+      expect(repo2.userName, 'Ana López');
+      expect(await repo2.serverReachable().first, isFalse);
+      final cached = await repo2.alarms();
+      expect(cached.first.type, 'Humedad de suelo baja');
+      expect(cached.first.isActive, isTrue);
+      // Los comandos sí fallan con un mensaje claro.
+      expect(() => repo2.setIrrigation(1, true, 30),
+          throwsA(isA<AppException>().having((e) => e.network, 'network', isTrue)));
+    });
+
+    test('sin perfil guardado y sin red, avisa en lugar de entrar', () async {
+      await LocalCache.memory.clear();
+      final offline = MockClient((_) async => throw http.ClientException('sin red'));
+      expect(() => ThingsBoardRepository.open(const TbSession('t', 'r'), onSession: (_) {}, client: offline,
+              cache: LocalCache.memory),
+          throwsA(isA<AppException>()));
+    });
+
+    test('telemetría ida y vuelta para la caché', () {
+      final t = Telemetry(soil1: 40, valve2: true, mode: 'auto', updatedAt: DateTime(2026, 11, 28, 9));
+      final back = Telemetry.fromJson(t.toJson());
+      expect(back.soil1, 40);
+      expect(back.valve2, isTrue);
+      expect(back.updatedAt, DateTime(2026, 11, 28, 9));
     });
   });
 

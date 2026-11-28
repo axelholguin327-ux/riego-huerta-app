@@ -15,9 +15,22 @@ class OfflineBanner extends ConsumerWidget {
   const OfflineBanner({super.key});
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    if (ref.watch(nodeOnlineProvider)) return const SizedBox.shrink();
     final t = ref.watch(telemetryProvider).value;
     final now = ref.watch(clockProvider).value;
+    // Primero: ¿el teléfono tiene conexión con ThingsBoard?
+    if (ref.watch(serverReachableProvider).value == false) {
+      return Padding(
+        padding: const EdgeInsets.only(bottom: AppSpace.s3),
+        child: InfoBanner(
+          icon: Icons.signal_wifi_connected_no_internet_4_rounded,
+          kind: ChipKind.error,
+          title: 'Sin conexión a Internet',
+          text: 'Mostrando los datos guardados (${timeAgo(t?.updatedAt, now)}). '
+              'Los comandos de riego se activan al recuperar la señal.',
+        ),
+      );
+    }
+    if (ref.watch(nodeOnlineProvider)) return const SizedBox.shrink();
     return Padding(
       padding: const EdgeInsets.only(bottom: AppSpace.s3),
       child: InfoBanner(

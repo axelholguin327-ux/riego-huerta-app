@@ -143,6 +143,9 @@ class DemoRepository implements HuertaRepository {
       id: 'demo', name: 'nodo-huerta-test (demo)', firmware: '0.3', active: true, lastActivity: DateTime.now());
 
   @override
+  Stream<bool> serverReachable() => Stream.value(true);
+
+  @override
   Stream<Telemetry> telemetry() {
     Future.microtask(() => _ctrl.add(_state));
     return _ctrl.stream;

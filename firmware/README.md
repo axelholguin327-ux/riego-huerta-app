@@ -31,6 +31,8 @@ La app **no** usa la cuenta de administrador. Crea un usuario de cliente:
 3. **Devices** → `nodo-huerta-test` → **Assign to customer** (o *Change owner*) → `Huerta Manzanos`.
 4. En la app, inicia sesión con ese correo y contraseña.
 
+> Si al regar la app dice "Tu usuario no tiene permiso para esta acción", el usuario no quedó en el grupo **Customer Administrators**.
+
 ## 3. Recomendado
 
 - En `nodo-huerta-test` → **Attributes** → *Shared attributes* → **+**: agrega `mode` = `auto`. La app también lo crea la primera vez que cambias el modo.

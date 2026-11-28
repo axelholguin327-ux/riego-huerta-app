@@ -56,8 +56,11 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                   Container(
                     width: 76,
                     height: 76,
-                    decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(22)),
-                    child: const Icon(Icons.water_drop_rounded, size: 40, color: AppColors.rojo),
+                    clipBehavior: Clip.antiAlias,
+                    decoration: BoxDecoration(borderRadius: BorderRadius.circular(22), boxShadow: const [
+                      BoxShadow(color: Color(0x2E1C2B22), blurRadius: 24, offset: Offset(0, 8)),
+                    ]),
+                    child: Image.asset('assets/icon/icono.png'),
                   ),
                   const SizedBox(height: 14),
                   const Text('Huerta Manzanos',

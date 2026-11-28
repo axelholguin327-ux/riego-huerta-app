@@ -12,6 +12,10 @@ abstract class HuertaRepository {
 
   Future<DeviceInfo> device();
 
+  /// true mientras la app logra comunicarse con el servidor. Cuando es
+  /// false, las pantallas muestran los últimos datos guardados.
+  Stream<bool> serverReachable();
+
   /// Telemetría en vivo. Emite el estado completo cada vez que llega un dato.
   Stream<Telemetry> telemetry();
 
