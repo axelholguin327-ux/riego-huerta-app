@@ -30,7 +30,8 @@ void main() {
     final b = _key.currentContext!.findRenderObject()! as RenderRepaintBoundary;
     final bytes = await t.runAsync(() async {
       final img = await b.toImage(pixelRatio: 2);
-      return (await img.toByteData(format: ui.ImageByteFormat.png))!.buffer.asUint8List();
+      return (await img.toByteData(format: ui.ImageByteFormat.png))!.buffer
+          .asUint8List();
     });
     File('$_out/$name.png')
       ..parent.createSync(recursive: true)
@@ -47,7 +48,12 @@ void main() {
     t.view.physicalSize = const Size(780, 1688);
     t.view.devicePixelRatio = 2;
 
-    await t.pumpWidget(RepaintBoundary(key: _key, child: const ProviderScope(child: HuertaApp())));
+    await t.pumpWidget(
+      RepaintBoundary(
+        key: _key,
+        child: const ProviderScope(child: HuertaApp()),
+      ),
+    );
     await wait(t, 1500);
     await shot(t, '01_login');
 

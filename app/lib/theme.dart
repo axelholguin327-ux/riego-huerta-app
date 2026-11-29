@@ -39,8 +39,13 @@ ThemeData buildTheme() {
     scaffoldBackgroundColor: AppColors.fondo,
     fontFamily: GoogleFonts.inter().fontFamily,
   );
-  final text = base.textTheme.apply(bodyColor: AppColors.texto, displayColor: AppColors.texto);
-  final btnShape = RoundedRectangleBorder(borderRadius: BorderRadius.circular(12));
+  final text = base.textTheme.apply(
+    bodyColor: AppColors.texto,
+    displayColor: AppColors.texto,
+  );
+  final btnShape = RoundedRectangleBorder(
+    borderRadius: BorderRadius.circular(12),
+  );
   const btnText = TextStyle(fontSize: 15, fontWeight: FontWeight.w600);
 
   return base.copyWith(
@@ -49,7 +54,11 @@ ThemeData buildTheme() {
       backgroundColor: AppColors.verde,
       foregroundColor: Colors.white,
       elevation: 0,
-      titleTextStyle: GoogleFonts.inter(fontSize: 22, fontWeight: FontWeight.w700, color: Colors.white),
+      titleTextStyle: GoogleFonts.inter(
+        fontSize: 22,
+        fontWeight: FontWeight.w700,
+        color: Colors.white,
+      ),
     ),
     cardTheme: CardThemeData(
       color: AppColors.superficie,
@@ -99,17 +108,26 @@ ThemeData buildTheme() {
       backgroundColor: AppColors.superficie,
       indicatorColor: AppColors.verdeClaro,
       height: 64,
-      labelTextStyle: WidgetStateProperty.resolveWith((s) => TextStyle(
-            fontSize: 11,
-            fontWeight: s.contains(WidgetState.selected) ? FontWeight.w700 : FontWeight.w500,
-            color: s.contains(WidgetState.selected) ? AppColors.verde : AppColors.texto2,
-          )),
+      labelTextStyle: WidgetStateProperty.resolveWith(
+        (s) => TextStyle(
+          fontSize: 11,
+          fontWeight: s.contains(WidgetState.selected)
+              ? FontWeight.w700
+              : FontWeight.w500,
+          color: s.contains(WidgetState.selected)
+              ? AppColors.verde
+              : AppColors.texto2,
+        ),
+      ),
     ),
     snackBarTheme: SnackBarThemeData(
       behavior: SnackBarBehavior.floating,
       backgroundColor: AppColors.texto,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
     ),
-    sliderTheme: const SliderThemeData(activeTrackColor: AppColors.verde, thumbColor: AppColors.verde),
+    sliderTheme: const SliderThemeData(
+      activeTrackColor: AppColors.verde,
+      thumbColor: AppColors.verde,
+    ),
   );
 }

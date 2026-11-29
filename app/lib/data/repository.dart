@@ -10,6 +10,9 @@ abstract class HuertaRepository {
   String get userEmail;
   bool get isDemo;
 
+  /// Sesión de visitante (feria): solo puede ver y hacer riegos cortos.
+  bool get isVisitor;
+
   Future<DeviceInfo> device();
 
   /// true mientras la app logra comunicarse con el servidor. Cuando es

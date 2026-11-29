@@ -3,6 +3,8 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
@@ -29,7 +31,18 @@ class AuthController extends AsyncNotifier<HuertaRepository?> {
     // Restaura la sesión guardada (token cifrado en el dispositivo).
     try {
       final saved = await _storage.read(key: _sessionKey);
-      if (saved == null) return null;
+      if (saved == null) {
+        // QR de la feria: .../webapp/?visitante entra directo como visitante.
+        if (kIsWeb &&
+            AppConfig.visitorEnabled &&
+            Uri.base.queryParameters.containsKey('visitante')) {
+          return await _openWith(
+            AppConfig.visitorEmail,
+            AppConfig.visitorPassword,
+          );
+        }
+        return null;
+      }
       final j = jsonDecode(saved) as Map<String, dynamic>;
       return await ThingsBoardRepository.open(
         TbSession(j['token'] as String, j['refreshToken'] as String),
@@ -44,18 +57,32 @@ class AuthController extends AsyncNotifier<HuertaRepository?> {
     }
   }
 
-  Future<void> _save(TbSession s) =>
-      _storage.write(key: _sessionKey, value: jsonEncode({'token': s.token, 'refreshToken': s.refreshToken}));
+  Future<void> _save(TbSession s) => _storage.write(
+    key: _sessionKey,
+    value: jsonEncode({'token': s.token, 'refreshToken': s.refreshToken}),
+  );
 
-  /// Inicia sesión con un usuario de ThingsBoard. Lanza [AppException] si falla.
-  Future<void> login(String email, String password) async {
+  Future<HuertaRepository> _openWith(String email, String password) async {
     final session = await ThingsBoardRepository.login(email, password);
-    final repo = await ThingsBoardRepository.open(session, onSession: _save, cache: await _cache);
+    final repo = await ThingsBoardRepository.open(
+      session,
+      onSession: _save,
+      cache: await _cache,
+    );
     await _save(session);
-    state = AsyncData(repo);
+    return repo;
   }
 
-  void demo() => state = AsyncData(DemoRepository());
+  /// Inicia sesión con un usuario de ThingsBoard. Lanza [AppException] si falla.
+  Future<void> login(String email, String password) async =>
+      state = AsyncData(await _openWith(email, password));
+
+  /// Entra con el usuario de visitante configurado para la feria.
+  Future<void> loginVisitor() =>
+      login(AppConfig.visitorEmail, AppConfig.visitorPassword);
+
+  void demo({bool visitor = false}) =>
+      state = AsyncData(DemoRepository(isVisitor: visitor));
 
   Future<void> logout() async {
     await state.value?.close();
@@ -65,7 +92,9 @@ class AuthController extends AsyncNotifier<HuertaRepository?> {
   }
 }
 
-final authProvider = AsyncNotifierProvider<AuthController, HuertaRepository?>(AuthController.new);
+final authProvider = AsyncNotifierProvider<AuthController, HuertaRepository?>(
+  AuthController.new,
+);
 
 /// Repositorio de la sesión actual (solo se usa en pantallas con sesión).
 final repoProvider = Provider<HuertaRepository>((ref) {
@@ -74,9 +103,15 @@ final repoProvider = Provider<HuertaRepository>((ref) {
   return repo;
 });
 
+final isVisitorProvider = Provider<bool>(
+  (ref) => ref.watch(repoProvider).isVisitor,
+);
+
 // ------------------------------------------------------------- telemetría ---
 
-final telemetryProvider = StreamProvider<Telemetry>((ref) => ref.watch(repoProvider).telemetry());
+final telemetryProvider = StreamProvider<Telemetry>(
+  (ref) => ref.watch(repoProvider).telemetry(),
+);
 
 /// Reloj que avanza cada 5 s para "hace X s" y para detectar el nodo
 /// desconectado.
@@ -95,15 +130,20 @@ final nodeOnlineProvider = Provider<bool>((ref) {
 });
 
 /// false cuando el teléfono no logra comunicarse con ThingsBoard.
-final serverReachableProvider = StreamProvider<bool>((ref) => ref.watch(repoProvider).serverReachable());
+final serverReachableProvider = StreamProvider<bool>(
+  (ref) => ref.watch(repoProvider).serverReachable(),
+);
 
-final deviceProvider = FutureProvider<DeviceInfo>((ref) => ref.watch(repoProvider).device());
+final deviceProvider = FutureProvider<DeviceInfo>(
+  (ref) => ref.watch(repoProvider).device(),
+);
 
 // --------------------------------------------------------------- alarmas ---
 
 class AlarmsController extends AsyncNotifier<List<AlarmItem>> {
   Timer? _timer;
-  Set<String>? _knownActive; // alarmas activas ya vistas (para notificar solo las nuevas)
+  Set<String>?
+  _knownActive; // alarmas activas ya vistas (para notificar solo las nuevas)
 
   @override
   Future<List<AlarmItem>> build() async {
@@ -126,7 +166,10 @@ class AlarmsController extends AsyncNotifier<List<AlarmItem>> {
   }
 
   void _notifyNew(List<AlarmItem> list) {
-    final active = {for (final a in list) if (a.isActive && !a.isAcknowledged) a.id};
+    final active = {
+      for (final a in list)
+        if (a.isActive && !a.isAcknowledged) a.id,
+    };
     final known = _knownActive;
     _knownActive = active;
     if (known == null) return; // primera carga: no notificar lo que ya existía
@@ -143,10 +186,15 @@ class AlarmsController extends AsyncNotifier<List<AlarmItem>> {
   }
 }
 
-final alarmsProvider = AsyncNotifierProvider<AlarmsController, List<AlarmItem>>(AlarmsController.new);
+final alarmsProvider = AsyncNotifierProvider<AlarmsController, List<AlarmItem>>(
+  AlarmsController.new,
+);
 
 final activeAlarmsProvider = Provider<List<AlarmItem>>(
-    (ref) => (ref.watch(alarmsProvider).value ?? const []).where((a) => a.isActive).toList());
+  (ref) => (ref.watch(alarmsProvider).value ?? const [])
+      .where((a) => a.isActive)
+      .toList(),
+);
 
 // ------------------------------------------------------------- historial ---
 
@@ -160,13 +208,19 @@ enum HistoryRange {
   final Duration duration;
 }
 
-final soilHistoryProvider = FutureProvider.family<List<SoilPoint>, HistoryRange>(
-    (ref, r) => ref.watch(repoProvider).soilHistory(r.duration));
+final soilHistoryProvider =
+    FutureProvider.family<List<SoilPoint>, HistoryRange>(
+      (ref, r) => ref.watch(repoProvider).soilHistory(r.duration),
+    );
 
-final irrigationEventsProvider = FutureProvider.family<List<IrrigationEvent>, HistoryRange>(
-    (ref, r) => ref.watch(repoProvider).irrigationEvents(r.duration));
+final irrigationEventsProvider =
+    FutureProvider.family<List<IrrigationEvent>, HistoryRange>(
+      (ref, r) => ref.watch(repoProvider).irrigationEvents(r.duration),
+    );
 
-final rfidAccessProvider = FutureProvider<List<RfidAccess>>((ref) => ref.watch(repoProvider).rfidAccesses());
+final rfidAccessProvider = FutureProvider<List<RfidAccess>>(
+  (ref) => ref.watch(repoProvider).rfidAccesses(),
+);
 
 // --------------------------------------------------------------- tarjetas ---
 
@@ -189,7 +243,9 @@ class RfidCardsController extends AsyncNotifier<List<RfidCard>> {
 
   Future<void> toggle(String uid) async {
     final current = state.value ?? const [];
-    await _save([for (final c in current) c.uid == uid ? c.copyWith(active: !c.active) : c]);
+    await _save([
+      for (final c in current) c.uid == uid ? c.copyWith(active: !c.active) : c,
+    ]);
   }
 
   Future<void> remove(String uid) async {
@@ -198,7 +254,10 @@ class RfidCardsController extends AsyncNotifier<List<RfidCard>> {
   }
 }
 
-final rfidCardsProvider = AsyncNotifierProvider<RfidCardsController, List<RfidCard>>(RfidCardsController.new);
+final rfidCardsProvider =
+    AsyncNotifierProvider<RfidCardsController, List<RfidCard>>(
+      RfidCardsController.new,
+    );
 
 /// Nombre del encargado dueño de un UID (para mostrar en el historial).
 final cardNameProvider = Provider.family<String?, String>((ref, uid) {

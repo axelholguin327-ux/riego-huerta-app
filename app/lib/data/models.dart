@@ -43,14 +43,24 @@ class Telemetry {
 
   // Para la caché local.
   Map<String, dynamic> toJson() => {
-        'tempC': tempC, 'humAmb': humAmb, 'soil1': soil1, 'soil2': soil2,
-        'valve1': valve1, 'valve2': valve2, 'pump': pump, 'mode': mode, 'threshold': threshold,
-        'updatedAt': updatedAt?.millisecondsSinceEpoch, 'rfidUid': rfidUid, 'rfidOk': rfidOk,
-        'rfidAt': rfidAt?.millisecondsSinceEpoch,
-      };
+    'tempC': tempC,
+    'humAmb': humAmb,
+    'soil1': soil1,
+    'soil2': soil2,
+    'valve1': valve1,
+    'valve2': valve2,
+    'pump': pump,
+    'mode': mode,
+    'threshold': threshold,
+    'updatedAt': updatedAt?.millisecondsSinceEpoch,
+    'rfidUid': rfidUid,
+    'rfidOk': rfidOk,
+    'rfidAt': rfidAt?.millisecondsSinceEpoch,
+  };
 
   factory Telemetry.fromJson(Map<String, dynamic> j) {
-    DateTime? dt(String k) => j[k] == null ? null : DateTime.fromMillisecondsSinceEpoch(j[k] as int);
+    DateTime? dt(String k) =>
+        j[k] == null ? null : DateTime.fromMillisecondsSinceEpoch(j[k] as int);
     return Telemetry(
       tempC: (j['tempC'] as num?)?.toDouble(),
       humAmb: (j['humAmb'] as num?)?.toDouble(),
@@ -95,7 +105,11 @@ class Telemetry {
       pump: b('pump') ?? pump,
       mode: s('mode') ?? mode,
       threshold: i('soil_threshold_pct') ?? threshold,
-      updatedAt: sensorTs != null && (updatedAt == null || sensorTs.isAfter(updatedAt!)) ? sensorTs : updatedAt,
+      updatedAt:
+          sensorTs != null &&
+              (updatedAt == null || sensorTs.isAfter(updatedAt!))
+          ? sensorTs
+          : updatedAt,
       rfidUid: s('rfid_uid') ?? rfidUid,
       rfidOk: b('rfid_ok') ?? rfidOk,
       rfidAt: ts('rfid_uid') ?? rfidAt,
@@ -105,8 +119,17 @@ class Telemetry {
 
 /// Claves de telemetría que la app pide a ThingsBoard.
 const telemetryKeys = [
-  'temp_c', 'hum_amb', 'soil1', 'soil2', 'valve1', 'valve2', 'pump',
-  'mode', 'soil_threshold_pct', 'rfid_uid', 'rfid_ok',
+  'temp_c',
+  'hum_amb',
+  'soil1',
+  'soil2',
+  'valve1',
+  'valve2',
+  'pump',
+  'mode',
+  'soil_threshold_pct',
+  'rfid_uid',
+  'rfid_ok',
 ];
 
 class DeviceInfo {
@@ -115,7 +138,13 @@ class DeviceInfo {
   final String? firmware;
   final bool active;
   final DateTime? lastActivity;
-  const DeviceInfo({required this.id, required this.name, this.firmware, this.active = false, this.lastActivity});
+  const DeviceInfo({
+    required this.id,
+    required this.name,
+    this.firmware,
+    this.active = false,
+    this.lastActivity,
+  });
 }
 
 enum AlarmState { activeUnack, activeAck, clearedUnack, clearedAck }
@@ -139,34 +168,49 @@ class AlarmItem {
     this.detail,
   });
 
-  bool get isActive => state == AlarmState.activeUnack || state == AlarmState.activeAck;
-  bool get isAcknowledged => state == AlarmState.activeAck || state == AlarmState.clearedAck;
+  bool get isActive =>
+      state == AlarmState.activeUnack || state == AlarmState.activeAck;
+  bool get isAcknowledged =>
+      state == AlarmState.activeAck || state == AlarmState.clearedAck;
 
   static AlarmState parseStatus(String s) => switch (s) {
-        'ACTIVE_ACK' => AlarmState.activeAck,
-        'CLEARED_UNACK' => AlarmState.clearedUnack,
-        'CLEARED_ACK' => AlarmState.clearedAck,
-        _ => AlarmState.activeUnack,
-      };
+    'ACTIVE_ACK' => AlarmState.activeAck,
+    'CLEARED_UNACK' => AlarmState.clearedUnack,
+    'CLEARED_ACK' => AlarmState.clearedAck,
+    _ => AlarmState.activeUnack,
+  };
 
   Map<String, dynamic> toJson() => {
-        'id': id, 'type': type, 'severity': severity, 'state': state.name,
-        'createdAt': createdAt.millisecondsSinceEpoch, 'clearedAt': clearedAt?.millisecondsSinceEpoch, 'detail': detail,
-      };
+    'id': id,
+    'type': type,
+    'severity': severity,
+    'state': state.name,
+    'createdAt': createdAt.millisecondsSinceEpoch,
+    'clearedAt': clearedAt?.millisecondsSinceEpoch,
+    'detail': detail,
+  };
 
   factory AlarmItem.fromJson(Map<String, dynamic> j) => AlarmItem(
-        id: j['id'] as String,
-        type: j['type'] as String,
-        severity: j['severity'] as String,
-        state: AlarmState.values.byName(j['state'] as String),
-        createdAt: DateTime.fromMillisecondsSinceEpoch(j['createdAt'] as int),
-        clearedAt: j['clearedAt'] == null ? null : DateTime.fromMillisecondsSinceEpoch(j['clearedAt'] as int),
-        detail: j['detail'] as String?,
-      );
+    id: j['id'] as String,
+    type: j['type'] as String,
+    severity: j['severity'] as String,
+    state: AlarmState.values.byName(j['state'] as String),
+    createdAt: DateTime.fromMillisecondsSinceEpoch(j['createdAt'] as int),
+    clearedAt: j['clearedAt'] == null
+        ? null
+        : DateTime.fromMillisecondsSinceEpoch(j['clearedAt'] as int),
+    detail: j['detail'] as String?,
+  );
 
   AlarmItem copyWith({AlarmState? state}) => AlarmItem(
-      id: id, type: type, severity: severity, state: state ?? this.state,
-      createdAt: createdAt, clearedAt: clearedAt, detail: detail);
+    id: id,
+    type: type,
+    severity: severity,
+    state: state ?? this.state,
+    createdAt: createdAt,
+    clearedAt: clearedAt,
+    detail: detail,
+  );
 }
 
 /// Punto de la gráfica de humedad de suelo.
@@ -183,7 +227,12 @@ class RfidAccess {
   final String uid;
   final bool authorized;
   final int? zone;
-  const RfidAccess({required this.ts, required this.uid, required this.authorized, this.zone});
+  const RfidAccess({
+    required this.ts,
+    required this.uid,
+    required this.authorized,
+    this.zone,
+  });
 }
 
 /// Periodo en que una válvula estuvo abierta (se calcula del historial de
@@ -204,18 +253,35 @@ class RfidCard {
   final List<int> zones;
   final bool active;
 
-  const RfidCard({required this.uid, required this.name, required this.zones, this.active = true});
+  const RfidCard({
+    required this.uid,
+    required this.name,
+    required this.zones,
+    this.active = true,
+  });
 
-  Map<String, dynamic> toJson() => {'uid': uid, 'name': name, 'zones': zones, 'active': active};
+  Map<String, dynamic> toJson() => {
+    'uid': uid,
+    'name': name,
+    'zones': zones,
+    'active': active,
+  };
 
   factory RfidCard.fromJson(Map<String, dynamic> j) => RfidCard(
-        uid: (j['uid'] ?? '').toString().toUpperCase(),
-        name: (j['name'] ?? '').toString(),
-        zones: [for (final z in (j['zones'] as List? ?? const [])) (z as num).toInt()],
-        active: j['active'] as bool? ?? true,
-      );
+    uid: (j['uid'] ?? '').toString().toUpperCase(),
+    name: (j['name'] ?? '').toString(),
+    zones: [
+      for (final z in (j['zones'] as List? ?? const [])) (z as num).toInt(),
+    ],
+    active: j['active'] as bool? ?? true,
+  );
 
-  RfidCard copyWith({bool? active}) => RfidCard(uid: uid, name: name, zones: zones, active: active ?? this.active);
+  RfidCard copyWith({bool? active}) => RfidCard(
+    uid: uid,
+    name: name,
+    zones: zones,
+    active: active ?? this.active,
+  );
 }
 
 /// Error de comunicación con un mensaje entendible para el usuario.
@@ -231,7 +297,10 @@ class AppException implements Exception {
 
 /// Obtiene los periodos de riego a partir de la serie de valve1/valve2
 /// (ordenada de más antigua a más reciente).
-List<IrrigationEvent> deriveIrrigationEvents(int zone, List<(int, bool)> series) {
+List<IrrigationEvent> deriveIrrigationEvents(
+  int zone,
+  List<(int, bool)> series,
+) {
   final events = <IrrigationEvent>[];
   DateTime? start;
   for (final (ts, on) in series) {

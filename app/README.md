@@ -56,3 +56,38 @@ Para iniciar sesión se usa un **usuario de cliente de ThingsBoard** que tenga a
 8. **Tarjetas**: Más → Tarjetas RFID → Registrar → *Leer tarjeta en el nodo* → acerca la tarjeta → Guardar. Al pasarla otra vez, debe regar su zona y aparecer en Historial como acceso válido.
 9. **Alarma**: saca un sensor de la tierra (humedad < 25 %). En 30 s debe aparecer en Alarmas, con notificación. Reconócela.
 10. **Sin señal**: activa el modo avión. La app muestra "Sin conexión a Internet" con los últimos datos y desactiva los botones de riego.
+
+## Web app y modo visitante (feria de ciencias)
+
+La versión web está publicada en GitHub Pages y funciona en cualquier celular (iPhone incluido) desde el navegador:
+
+- App: https://axelholguin327-ux.github.io/riego-huerta-app/webapp/
+- Enlace del QR (entra directo como visitante): https://axelholguin327-ux.github.io/riego-huerta-app/webapp/?visitante
+- Cartel para imprimir: [`../docs/feria/cartel_qr.pdf`](../docs/feria/cartel_qr.pdf)
+
+En iPhone se puede agregar a la pantalla de inicio desde Safari → Compartir → **Agregar a inicio**, y se abre como app.
+
+**Qué puede hacer un visitante:** ver el panel, el historial y las alarmas, y regar una zona **10 s**, con una espera de 20 s entre riegos. No puede cambiar el modo, el umbral ni las tarjetas, ni reconocer alarmas.
+
+### 1. Usuario visitante con permisos mínimos (ThingsBoard)
+
+Sus datos quedan dentro de la página pública, así que **solo debe poder ver y regar**:
+
+1. **Customers & users → Roles → +**: nombre `Visitante feria`, tipo **Generic**. Permisos:
+   - *Device*: Read, Read attributes, Read telemetry, **RPC call**
+   - *Alarm*: Read
+2. **Customers → Huerta Manzanos → User groups → +**: crea el grupo `Visitantes` y asígnale el rol `Visitante feria`.
+3. **Users → +**: crea un usuario (por ejemplo `feria.huerta@...`) con Owner = *Huerta Manzanos*, Group = `Visitantes`. Actívalo y define su contraseña.
+
+### 2. Publicar la web con el visitante
+
+```powershell
+cd C:\dev\riego-huerta-app\app
+powershell -ExecutionPolicy Bypass -File publicar_web.ps1
+```
+
+El script pide el correo y la contraseña del visitante, compila la web, la copia a `../webapp` y la sube a GitHub. En 1 o 2 minutos el botón **"Entrar como visitante"** aparece en la web y el QR entra directo.
+
+### 3. Al terminar la feria
+
+En ThingsBoard → **Users** → usuario visitante → **Disable account**. Con eso el acceso público queda cerrado aunque alguien guarde el enlace.

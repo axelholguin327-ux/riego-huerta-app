@@ -38,7 +38,9 @@ class AlarmNotifier {
       );
       // Android 13+: pide permiso para mostrar notificaciones.
       await _plugin
-          .resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>()
+          .resolvePlatformSpecificImplementation<
+            AndroidFlutterLocalNotificationsPlugin
+          >()
           ?.requestNotificationsPermission();
       _ready = true;
     } catch (e) {
@@ -52,8 +54,12 @@ class AlarmNotifier {
       await _plugin.show(
         id: a.id.hashCode & 0x7fffffff,
         title: 'Alarma: ${a.type}',
-        body: '$deviceName · severidad ${a.severity.toLowerCase()}. Toca para revisar el riego.',
-        notificationDetails: const NotificationDetails(android: _channel, windows: WindowsNotificationDetails()),
+        body:
+            '$deviceName · severidad ${a.severity.toLowerCase()}. Toca para revisar el riego.',
+        notificationDetails: const NotificationDetails(
+          android: _channel,
+          windows: WindowsNotificationDetails(),
+        ),
       );
     } catch (e) {
       debugPrint('No se pudo mostrar la notificación: $e');

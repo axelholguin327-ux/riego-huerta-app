@@ -118,3 +118,8 @@ flutter_launcher_icons:
     generate: true
     image_path: "assets/icon/icono.png"
     icon_size: 256
+  web:
+    generate: true
+    image_path: "assets/icon/icono.png"
+    background_color: "#2F7D4F"
+    theme_color: "#2F7D4F"

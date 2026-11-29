@@ -28,6 +28,20 @@ class HuertaApp extends ConsumerWidget {
       locale: const Locale('es', 'MX'),
       supportedLocales: const [Locale('es', 'MX')],
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
+      // En pantallas anchas (laptop en la feria) la app se ve como celular, centrada.
+      builder: (context, child) => LayoutBuilder(
+        builder: (context, c) => c.maxWidth <= 600
+            ? child!
+            : ColoredBox(
+                color: const Color(0xFFDDE5DC),
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 480),
+                    child: Material(elevation: 8, child: child),
+                  ),
+                ),
+              ),
+      ),
     );
   }
 }

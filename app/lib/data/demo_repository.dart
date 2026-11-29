@@ -8,12 +8,17 @@ import 'models.dart';
 import 'repository.dart';
 
 class DemoRepository implements HuertaRepository {
-  DemoRepository({this.tick = const Duration(seconds: 2)}) {
+  DemoRepository({
+    this.tick = const Duration(seconds: 2),
+    this.isVisitor = false,
+  }) {
     _seedHistory();
     _timer = Timer.periodic(tick, (_) => _step());
   }
 
   final Duration tick;
+  @override
+  final bool isVisitor;
   final _rnd = Random(7);
   final _ctrl = StreamController<Telemetry>.broadcast();
   late final Timer _timer;
@@ -38,54 +43,84 @@ class DemoRepository implements HuertaRepository {
   ];
 
   @override
-  String get userName => 'Usuario demo';
+  String get userName => isVisitor ? 'Visitante' : 'Usuario demo';
   @override
-  String get userEmail => 'demo@huerta.mx';
+  String get userEmail => isVisitor ? 'visitante@huerta.mx' : 'demo@huerta.mx';
   @override
   bool get isDemo => true;
 
   bool _on(int z) => _offAt[z] != null;
 
   Telemetry get _state => Telemetry(
-        tempC: double.parse(_temp.toStringAsFixed(1)),
-        humAmb: double.parse(_hum.toStringAsFixed(1)),
-        soil1: _soil1.round(),
-        soil2: _soil2.round(),
-        valve1: _on(1),
-        valve2: _on(2),
-        pump: _on(1) || _on(2),
-        mode: _mode,
-        threshold: _threshold,
-        updatedAt: DateTime.now(),
-        rfidUid: _rfidUid,
-        rfidOk: _rfidOk,
-        rfidAt: _rfidAt,
-      );
+    tempC: double.parse(_temp.toStringAsFixed(1)),
+    humAmb: double.parse(_hum.toStringAsFixed(1)),
+    soil1: _soil1.round(),
+    soil2: _soil2.round(),
+    valve1: _on(1),
+    valve2: _on(2),
+    pump: _on(1) || _on(2),
+    mode: _mode,
+    threshold: _threshold,
+    updatedAt: DateTime.now(),
+    rfidUid: _rfidUid,
+    rfidOk: _rfidOk,
+    rfidAt: _rfidAt,
+  );
 
   void _seedHistory() {
     final now = DateTime.now();
     for (var i = 7 * 24; i >= 0; i--) {
       final t = now.subtract(Duration(hours: i));
-      _history.add(SoilPoint(t, 55 + 12 * sin(i / 9), 40 + 22 * sin(i / 5 + 1)));
+      _history.add(
+        SoilPoint(t, 55 + 12 * sin(i / 9), 40 + 22 * sin(i / 5 + 1)),
+      );
     }
     _events.addAll([
-      IrrigationEvent(zone: 2, start: now.subtract(const Duration(hours: 3)), end: now.subtract(const Duration(hours: 3, minutes: -2))),
-      IrrigationEvent(zone: 1, start: now.subtract(const Duration(hours: 20)), end: now.subtract(const Duration(hours: 20, minutes: -1))),
+      IrrigationEvent(
+        zone: 2,
+        start: now.subtract(const Duration(hours: 3)),
+        end: now.subtract(const Duration(hours: 3, minutes: -2)),
+      ),
+      IrrigationEvent(
+        zone: 1,
+        start: now.subtract(const Duration(hours: 20)),
+        end: now.subtract(const Duration(hours: 20, minutes: -1)),
+      ),
     ]);
     _access.addAll([
-      RfidAccess(ts: now.subtract(const Duration(hours: 2)), uid: 'SIM00001', authorized: true, zone: 1),
-      RfidAccess(ts: now.subtract(const Duration(hours: 5)), uid: 'A1B2C3D4', authorized: false, zone: 1),
+      RfidAccess(
+        ts: now.subtract(const Duration(hours: 2)),
+        uid: 'SIM00001',
+        authorized: true,
+        zone: 1,
+      ),
+      RfidAccess(
+        ts: now.subtract(const Duration(hours: 5)),
+        uid: 'A1B2C3D4',
+        authorized: false,
+        zone: 1,
+      ),
     ]);
-    _alarms.add(AlarmItem(
-        id: 'demo-0', type: 'Humedad de suelo baja', severity: 'MAJOR', state: AlarmState.clearedAck,
-        createdAt: now.subtract(const Duration(days: 1, hours: 2)), clearedAt: now.subtract(const Duration(days: 1))));
+    _alarms.add(
+      AlarmItem(
+        id: 'demo-0',
+        type: 'Humedad de suelo baja',
+        severity: 'MAJOR',
+        state: AlarmState.clearedAck,
+        createdAt: now.subtract(const Duration(days: 1, hours: 2)),
+        clearedAt: now.subtract(const Duration(days: 1)),
+      ),
+    );
   }
 
   void _setZone(int z, bool on, int durS, {bool auto = false}) {
     final now = DateTime.now();
     if (on && !_on(z)) _openStart[z] = now;
     if (!on && _on(z)) {
-      _events.insert(0, IrrigationEvent(zone: z, start: _openStart[z] ?? now, end: now));
+      _events.insert(
+        0,
+        IrrigationEvent(zone: z, start: _openStart[z] ?? now, end: now),
+      );
     }
     _offAt[z] = on ? now.add(Duration(seconds: durS)) : null;
     _autoRun[z] = on && auto;
@@ -97,8 +132,14 @@ class DemoRepository implements HuertaRepository {
       if (_on(z) && now.isAfter(_offAt[z]!)) _setZone(z, false, 0);
     }
     // Sensores: el suelo se seca poco a poco y sube si se riega.
-    _soil1 = (_soil1 + (_on(1) ? 4.5 : -0.35 - _rnd.nextDouble() * 0.3)).clamp(0, 100);
-    _soil2 = (_soil2 + (_on(2) ? 4.5 : -0.35 - _rnd.nextDouble() * 0.3)).clamp(0, 100);
+    _soil1 = (_soil1 + (_on(1) ? 4.5 : -0.35 - _rnd.nextDouble() * 0.3)).clamp(
+      0,
+      100,
+    );
+    _soil2 = (_soil2 + (_on(2) ? 4.5 : -0.35 - _rnd.nextDouble() * 0.3)).clamp(
+      0,
+      100,
+    );
     _temp = (_temp + (_rnd.nextDouble() - 0.5) * 0.2).clamp(10, 38);
     _hum = (_hum + (_rnd.nextDouble() - 0.5) * 0.4).clamp(20, 80);
 
@@ -107,20 +148,37 @@ class DemoRepository implements HuertaRepository {
       for (final z in [1, 2]) {
         final s = z == 1 ? _soil1 : _soil2;
         if (!_on(z) && s < _threshold) _setZone(z, true, 120, auto: true);
-        if (_on(z) && _autoRun[z]! && s >= _threshold + 10) _setZone(z, false, 0);
+        if (_on(z) && _autoRun[z]! && s >= _threshold + 10) {
+          _setZone(z, false, 0);
+        }
       }
     }
     // Misma regla del Rule Engine: alarma si alguna zona < 25 %.
     final low = _soil1 < 25 || _soil2 < 25;
     final active = _alarms.indexWhere((a) => a.isActive);
     if (low && active < 0) {
-      _alarms.insert(0, AlarmItem(id: 'demo-${_alarms.length}', type: 'Humedad de suelo baja',
-          severity: 'MAJOR', state: AlarmState.activeUnack, createdAt: now));
+      _alarms.insert(
+        0,
+        AlarmItem(
+          id: 'demo-${_alarms.length}',
+          type: 'Humedad de suelo baja',
+          severity: 'MAJOR',
+          state: AlarmState.activeUnack,
+          createdAt: now,
+        ),
+      );
     } else if (!low && active >= 0) {
       final a = _alarms[active];
-      _alarms[active] = AlarmItem(id: a.id, type: a.type, severity: a.severity,
-          state: a.isAcknowledged ? AlarmState.clearedAck : AlarmState.clearedUnack,
-          createdAt: a.createdAt, clearedAt: now);
+      _alarms[active] = AlarmItem(
+        id: a.id,
+        type: a.type,
+        severity: a.severity,
+        state: a.isAcknowledged
+            ? AlarmState.clearedAck
+            : AlarmState.clearedUnack,
+        createdAt: a.createdAt,
+        clearedAt: now,
+      );
     }
     if (!_ctrl.isClosed) _ctrl.add(_state);
   }
@@ -131,7 +189,15 @@ class DemoRepository implements HuertaRepository {
     _rfidUid = uid;
     _rfidOk = card != null;
     _rfidAt = DateTime.now();
-    _access.insert(0, RfidAccess(ts: _rfidAt!, uid: uid, authorized: card != null, zone: card?.zones.first));
+    _access.insert(
+      0,
+      RfidAccess(
+        ts: _rfidAt!,
+        uid: uid,
+        authorized: card != null,
+        zone: card?.zones.first,
+      ),
+    );
     if (card != null) _setZone(card.zones.first, true, 30);
     _ctrl.add(_state);
   }
@@ -140,7 +206,12 @@ class DemoRepository implements HuertaRepository {
 
   @override
   Future<DeviceInfo> device() async => DeviceInfo(
-      id: 'demo', name: 'nodo-huerta-test (demo)', firmware: '0.3', active: true, lastActivity: DateTime.now());
+    id: 'demo',
+    name: 'nodo-huerta-test (demo)',
+    firmware: '0.3',
+    active: true,
+    lastActivity: DateTime.now(),
+  );
 
   @override
   Stream<bool> serverReachable() => Stream.value(true);
@@ -182,7 +253,9 @@ class DemoRepository implements HuertaRepository {
     final i = _alarms.indexWhere((a) => a.id == id);
     if (i < 0) return;
     final a = _alarms[i];
-    _alarms[i] = a.copyWith(state: a.isActive ? AlarmState.activeAck : AlarmState.clearedAck);
+    _alarms[i] = a.copyWith(
+      state: a.isActive ? AlarmState.activeAck : AlarmState.clearedAck,
+    );
   }
 
   @override
@@ -194,8 +267,11 @@ class DemoRepository implements HuertaRepository {
       final n = 12;
       return [
         for (var i = n; i >= 0; i--)
-          SoilPoint(DateTime.now().subtract(range * (i / n)),
-              _soil1 + i * 0.4, _soil2 + i * 0.5)
+          SoilPoint(
+            DateTime.now().subtract(range * (i / n)),
+            _soil1 + i * 0.4,
+            _soil2 + i * 0.5,
+          ),
       ];
     }
     return pts;
@@ -206,13 +282,15 @@ class DemoRepository implements HuertaRepository {
     final from = DateTime.now().subtract(range);
     final open = [
       for (final z in [1, 2])
-        if (_on(z)) IrrigationEvent(zone: z, start: _openStart[z] ?? DateTime.now())
+        if (_on(z))
+          IrrigationEvent(zone: z, start: _openStart[z] ?? DateTime.now()),
     ];
     return [...open, ..._events.where((e) => e.start.isAfter(from))];
   }
 
   @override
-  Future<List<RfidAccess>> rfidAccesses({int limit = 20}) async => _access.take(limit).toList();
+  Future<List<RfidAccess>> rfidAccesses({int limit = 20}) async =>
+      _access.take(limit).toList();
 
   @override
   Future<List<RfidCard>> rfidCards() async => List.of(_cards);

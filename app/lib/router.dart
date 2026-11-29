@@ -29,7 +29,9 @@ final routerProvider = Provider<GoRouter>((ref) {
     redirect: (context, state) {
       final auth = ref.read(authProvider);
       final loc = state.matchedLocation;
-      if (auth.isLoading && !auth.hasValue) return loc == '/cargando' ? null : '/cargando';
+      if (auth.isLoading && !auth.hasValue) {
+        return loc == '/cargando' ? null : '/cargando';
+      }
       final logged = auth.value != null;
       if (!logged) return loc == '/login' ? null : '/login';
       if (loc == '/login' || loc == '/cargando') return '/panel';
@@ -37,30 +39,77 @@ final routerProvider = Provider<GoRouter>((ref) {
     },
     routes: [
       GoRoute(
-          path: '/cargando',
-          builder: (_, _) => const Scaffold(body: Center(child: CircularProgressIndicator()))),
+        path: '/cargando',
+        builder: (_, _) =>
+            const Scaffold(body: Center(child: CircularProgressIndicator())),
+      ),
       GoRoute(path: '/login', builder: (_, _) => const LoginScreen()),
       StatefulShellRoute.indexedStack(
         builder: (context, state, shell) => _Shell(shell: shell),
         branches: [
-          StatefulShellBranch(routes: [
-            GoRoute(path: '/panel', builder: (_, _) => const PanelScreen(), routes: [
+          StatefulShellBranch(
+            routes: [
               GoRoute(
-                  path: 'zona/:z',
-                  builder: (_, s) => ZoneScreen(zone: int.tryParse(s.pathParameters['z'] ?? '') == 2 ? 2 : 1)),
-            ]),
-          ]),
-          StatefulShellBranch(routes: [GoRoute(path: '/riego', builder: (_, _) => const RiegoScreen())]),
-          StatefulShellBranch(routes: [GoRoute(path: '/alarmas', builder: (_, _) => const AlarmasScreen())]),
-          StatefulShellBranch(routes: [GoRoute(path: '/historial', builder: (_, _) => const HistorialScreen())]),
-          StatefulShellBranch(routes: [
-            GoRoute(path: '/mas', builder: (_, _) => const MasScreen(), routes: [
-              GoRoute(path: 'dispositivo', builder: (_, _) => const DispositivoScreen()),
-              GoRoute(path: 'rfid', builder: (_, _) => const RfidScreen(), routes: [
-                GoRoute(path: 'nueva', builder: (_, _) => const RfidNuevaScreen()),
-              ]),
-            ]),
-          ]),
+                path: '/panel',
+                builder: (_, _) => const PanelScreen(),
+                routes: [
+                  GoRoute(
+                    path: 'zona/:z',
+                    builder: (_, s) => ZoneScreen(
+                      zone: int.tryParse(s.pathParameters['z'] ?? '') == 2
+                          ? 2
+                          : 1,
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+          StatefulShellBranch(
+            routes: [
+              GoRoute(path: '/riego', builder: (_, _) => const RiegoScreen()),
+            ],
+          ),
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: '/alarmas',
+                builder: (_, _) => const AlarmasScreen(),
+              ),
+            ],
+          ),
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: '/historial',
+                builder: (_, _) => const HistorialScreen(),
+              ),
+            ],
+          ),
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: '/mas',
+                builder: (_, _) => const MasScreen(),
+                routes: [
+                  GoRoute(
+                    path: 'dispositivo',
+                    builder: (_, _) => const DispositivoScreen(),
+                  ),
+                  GoRoute(
+                    path: 'rfid',
+                    builder: (_, _) => const RfidScreen(),
+                    routes: [
+                      GoRoute(
+                        path: 'nueva',
+                        builder: (_, _) => const RfidNuevaScreen(),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ],
+          ),
         ],
       ),
     ],
@@ -79,21 +128,41 @@ class _Shell extends ConsumerWidget {
       body: shell,
       bottomNavigationBar: NavigationBar(
         selectedIndex: shell.currentIndex,
-        onDestinationSelected: (i) => shell.goBranch(i, initialLocation: i == shell.currentIndex),
+        onDestinationSelected: (i) =>
+            shell.goBranch(i, initialLocation: i == shell.currentIndex),
         destinations: [
           const NavigationDestination(
-              icon: Icon(Icons.grid_view_outlined), selectedIcon: Icon(Icons.grid_view_rounded), label: 'Panel'),
+            icon: Icon(Icons.grid_view_outlined),
+            selectedIcon: Icon(Icons.grid_view_rounded),
+            label: 'Panel',
+          ),
           const NavigationDestination(
-              icon: Icon(Icons.water_drop_outlined), selectedIcon: Icon(Icons.water_drop_rounded), label: 'Riego'),
+            icon: Icon(Icons.water_drop_outlined),
+            selectedIcon: Icon(Icons.water_drop_rounded),
+            label: 'Riego',
+          ),
           NavigationDestination(
-            icon: Badge(isLabelVisible: alarms > 0, label: Text('$alarms'), child: const Icon(Icons.notifications_outlined)),
-            selectedIcon: const Icon(Icons.notifications_rounded, color: AppColors.verde),
+            icon: Badge(
+              isLabelVisible: alarms > 0,
+              label: Text('$alarms'),
+              child: const Icon(Icons.notifications_outlined),
+            ),
+            selectedIcon: const Icon(
+              Icons.notifications_rounded,
+              color: AppColors.verde,
+            ),
             label: 'Alarmas',
           ),
           const NavigationDestination(
-              icon: Icon(Icons.show_chart_rounded), selectedIcon: Icon(Icons.insights_rounded), label: 'Historial'),
+            icon: Icon(Icons.show_chart_rounded),
+            selectedIcon: Icon(Icons.insights_rounded),
+            label: 'Historial',
+          ),
           const NavigationDestination(
-              icon: Icon(Icons.more_horiz_rounded), selectedIcon: Icon(Icons.more_horiz_rounded), label: 'Más'),
+            icon: Icon(Icons.more_horiz_rounded),
+            selectedIcon: Icon(Icons.more_horiz_rounded),
+            label: 'Más',
+          ),
         ],
       ),
     );
