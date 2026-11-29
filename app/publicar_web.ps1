@@ -1,4 +1,4 @@
-# Compila la web app y la publica en GitHub Pages:
+﻿# Compila la web app y la publica en GitHub Pages:
 #   https://axelholguin327-ux.github.io/riego-huerta-app/webapp/
 #
 # Uso (PowerShell, desde C:\dev\riego-huerta-app\app):
