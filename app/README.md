@@ -76,6 +76,7 @@ Sus datos quedan dentro de la página pública, así que **solo debe poder ver y
 1. **Customers & users → Roles → +**: nombre `Visitante feria`, tipo **Generic**. Permisos:
    - *Device*: Read, Read attributes, Read telemetry, **RPC call**
    - *Alarm*: Read
+   - *Customer*: Read (sin este, el login da "no tiene permiso", porque la app lista los dispositivos del cliente)
 2. **Customers → Huerta Manzanos → User groups → +**: crea el grupo `Visitantes` y asígnale el rol `Visitante feria`.
 3. **Users → +**: crea un usuario (por ejemplo `feria.huerta@...`) con Owner = *Huerta Manzanos*, Group = `Visitantes`. Actívalo y define su contraseña.
 

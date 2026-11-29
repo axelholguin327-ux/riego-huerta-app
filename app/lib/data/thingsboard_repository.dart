@@ -675,9 +675,14 @@ class ThingsBoardRepository implements HuertaRepository {
   Future<void> close() async {
     _closed = true;
     _pollTimer?.cancel();
-    await _reachCtrl.close();
-    await _ws?.sink.close();
-    await _telemetry?.close();
+    // No se espera a que terminen: el Future de close() de un
+    // StreamController sin oyente nunca se completa, y en la web el cierre
+    // del WebSocket tampoco; esperarlos dejaba colgado "Cerrar sesión".
+    unawaited(_reachCtrl.close());
+    unawaited(_telemetry?.close());
+    try {
+      unawaited(_ws?.sink.close().catchError((_) {}));
+    } catch (_) {}
     _client.close();
   }
 }

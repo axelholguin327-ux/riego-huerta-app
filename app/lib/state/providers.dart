@@ -20,6 +20,7 @@ import '../services/notifications.dart';
 
 const _storage = FlutterSecureStorage();
 const _sessionKey = 'tb_session';
+const _noAutoVisitorKey = 'sin_visitante_auto';
 
 /// Caché local (se abre una sola vez).
 final Future<LocalCache> _cache = LocalCache.open();
@@ -33,9 +34,12 @@ class AuthController extends AsyncNotifier<HuertaRepository?> {
       final saved = await _storage.read(key: _sessionKey);
       if (saved == null) {
         // QR de la feria: .../webapp/?visitante entra directo como visitante.
+        // Si en este navegador ya se cerró sesión, no vuelve a entrar solo
+        // (por ejemplo, si la app de inicio del iPhone se guardó con ?visitante).
         if (kIsWeb &&
             AppConfig.visitorEnabled &&
-            Uri.base.queryParameters.containsKey('visitante')) {
+            Uri.base.queryParameters.containsKey('visitante') &&
+            await _storage.read(key: _noAutoVisitorKey) == null) {
           return await _openWith(
             AppConfig.visitorEmail,
             AppConfig.visitorPassword,
@@ -85,10 +89,14 @@ class AuthController extends AsyncNotifier<HuertaRepository?> {
       state = AsyncData(DemoRepository(isVisitor: visitor));
 
   Future<void> logout() async {
-    await state.value?.close();
-    await _storage.delete(key: _sessionKey);
-    await (await _cache).clear();
-    state = const AsyncData(null);
+    final repo = state.value;
+    state = const AsyncData(null); // primero sale a la pantalla de login
+    unawaited(repo?.close().catchError((_) {}));
+    try {
+      await _storage.delete(key: _sessionKey);
+      if (kIsWeb) await _storage.write(key: _noAutoVisitorKey, value: '1');
+      await (await _cache).clear();
+    } catch (_) {}
   }
 }
 
