@@ -8,6 +8,7 @@ import '../config.dart';
 import '../data/models.dart';
 import '../state/providers.dart';
 import '../theme.dart';
+import 'riego_screen.dart';
 import 'widgets.dart';
 
 /// Aviso de nodo desconectado (se usa en Panel y Riego).
@@ -17,8 +18,11 @@ class OfflineBanner extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final t = ref.watch(telemetryProvider).value;
     final now = ref.watch(clockProvider).value;
+    // En modo local el estado del Bluetooth lo muestra LocalAccessCard.
+    if (ref.watch(isLocalProvider)) return const SizedBox.shrink();
     // Primero: ¿el teléfono tiene conexión con ThingsBoard?
     if (ref.watch(serverReachableProvider).value == false) {
+      final ble = ref.watch(bleAvailableProvider).value ?? false;
       return Padding(
         padding: const EdgeInsets.only(bottom: AppSpace.s3),
         child: InfoBanner(
@@ -27,7 +31,8 @@ class OfflineBanner extends ConsumerWidget {
           title: 'Sin conexión a Internet',
           text:
               'Mostrando los datos guardados (${timeAgo(t?.updatedAt, now)}). '
-              'Los comandos de riego se activan al recuperar la señal.',
+              '${ble ? 'Si estás junto al sistema, toca aquí para conectarte por Bluetooth.' : 'Los comandos de riego se activan al recuperar la señal.'}',
+          onTap: ble ? () => _goLocal(context, ref) : null,
         ),
       );
     }
@@ -45,6 +50,22 @@ class OfflineBanner extends ConsumerWidget {
   }
 }
 
+/// Cambia al modo local (Bluetooth) cuando no hay internet.
+Future<void> _goLocal(BuildContext context, WidgetRef ref) async {
+  toast(
+    context,
+    'Buscando el nodo por Bluetooth…',
+    icon: Icons.bluetooth_searching_rounded,
+  );
+  try {
+    await ref.read(authProvider.notifier).local();
+  } catch (e) {
+    if (context.mounted) {
+      toast(context, '$e', icon: Icons.error_rounded, error: true);
+    }
+  }
+}
+
 class PanelScreen extends ConsumerWidget {
   const PanelScreen({super.key});
 
@@ -54,11 +75,14 @@ class PanelScreen extends ConsumerWidget {
     final online = ref.watch(nodeOnlineProvider);
     final alarms = ref.watch(activeAlarmsProvider);
     final now = ref.watch(clockProvider).value;
+    final local = ref.watch(isLocalProvider);
+    final name = local ? 'RiegoHuerta' : AppConfig.deviceName;
+    final via = local ? 'Bluetooth' : (online ? 'En línea' : 'Sin conexión');
 
     return Scaffold(
       appBar: header(
         'Huerta Manzanos',
-        '${online ? '●' : '○'} ${AppConfig.deviceName} · ${online ? 'En línea' : 'Sin conexión'}',
+        '${online ? '●' : '○'} $name · ${local && !online ? 'Bluetooth desconectado' : via}',
         actions: [
           IconButton(
             tooltip: 'Alarmas',
@@ -84,6 +108,7 @@ class PanelScreen extends ConsumerWidget {
             padding: const EdgeInsets.all(AppSpace.s4),
             children: [
               const OfflineBanner(),
+              const LocalAccessCard(),
               if (ref.watch(isVisitorProvider)) ...[
                 InfoBanner(
                   icon: Icons.emoji_people_rounded,

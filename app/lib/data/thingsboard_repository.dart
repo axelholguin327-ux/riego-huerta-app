@@ -196,6 +196,8 @@ class ThingsBoardRepository implements HuertaRepository {
   bool get isDemo => false;
 
   @override
+  bool get isLocal => false;
+  @override
   bool get isVisitor =>
       AppConfig.visitorEnabled &&
       userEmail.toLowerCase() == AppConfig.visitorEmail.toLowerCase();
@@ -634,42 +636,6 @@ class ThingsBoardRepository implements HuertaRepository {
         ),
     ];
   }
-
-  // ------------------------------------------------------------ tarjetas ---
-
-  @override
-  Future<List<RfidCard>> rfidCards() async {
-    try {
-      final cards = await _fetchCards();
-      await _cache.put('rfid_cards', [for (final c in cards) c.toJson()]);
-      return cards;
-    } on AppException catch (e) {
-      final saved = await _cache.get('rfid_cards');
-      if (!e.network || saved == null) rethrow;
-      return [
-        for (final c in saved as List)
-          RfidCard.fromJson((c as Map).cast<String, dynamic>()),
-      ];
-    }
-  }
-
-  Future<List<RfidCard>> _fetchCards() async {
-    final attrs = await _getJson(
-      '/api/plugins/telemetry/DEVICE/$_id/values/attributes/SHARED_SCOPE',
-      {'keys': 'rfid_cards'},
-    ) as List;
-    if (attrs.isEmpty) return [];
-    var v = attrs.first['value'];
-    if (v is String) v = jsonDecode(v);
-    return [
-      for (final c in (v as List)) RfidCard.fromJson(c as Map<String, dynamic>),
-    ];
-  }
-
-  @override
-  Future<void> saveRfidCards(List<RfidCard> cards) => _saveShared({
-    'rfid_cards': [for (final c in cards) c.toJson()],
-  });
 
   @override
   Future<void> close() async {

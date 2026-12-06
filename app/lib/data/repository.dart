@@ -2,9 +2,10 @@ import 'models.dart';
 
 /// Operaciones que la app necesita del sistema de riego.
 ///
-/// La UI y los controladores solo conocen esta interfaz; hay dos
-/// implementaciones: [ThingsBoardRepository] (nodo real) y
-/// [DemoRepository] (datos simulados para presentar o probar sin el nodo).
+/// La UI y los controladores solo conocen esta interfaz; hay tres
+/// implementaciones: [ThingsBoardRepository] (remoto, por internet),
+/// [BleRepository] (local, por Bluetooth) y [DemoRepository] (datos
+/// simulados para presentar o probar sin el nodo).
 abstract class HuertaRepository {
   String get userName;
   String get userEmail;
@@ -13,10 +14,14 @@ abstract class HuertaRepository {
   /// Sesión de visitante (feria): solo puede ver y hacer riegos cortos.
   bool get isVisitor;
 
+  /// Modo local: conexión directa al ESP32 por Bluetooth, sin internet.
+  /// Los comandos solo se aceptan con una tarjeta RFID pasada en el lector.
+  bool get isLocal;
+
   Future<DeviceInfo> device();
 
-  /// true mientras la app logra comunicarse con el servidor. Cuando es
-  /// false, las pantallas muestran los últimos datos guardados.
+  /// true mientras la app logra comunicarse con el nodo (por ThingsBoard o
+  /// por Bluetooth). Cuando es false, se muestran los últimos datos.
   Stream<bool> serverReachable();
 
   /// Telemetría en vivo. Emite el estado completo cada vez que llega un dato.
@@ -29,7 +34,7 @@ abstract class HuertaRepository {
   /// Regresa false si el nodo no respondió (el cambio se aplica al reconectar).
   Future<bool> setMode(String mode);
 
-  /// Atributo compartido `soil_threshold_pct`.
+  /// Umbral de humedad (atributo compartido `soil_threshold_pct`).
   Future<void> setThreshold(int pct);
 
   Future<List<AlarmItem>> alarms();
@@ -37,10 +42,10 @@ abstract class HuertaRepository {
 
   Future<List<SoilPoint>> soilHistory(Duration range);
   Future<List<IrrigationEvent>> irrigationEvents(Duration range);
-  Future<List<RfidAccess>> rfidAccesses({int limit = 20});
 
-  Future<List<RfidCard>> rfidCards();
-  Future<void> saveRfidCards(List<RfidCard> cards);
+  /// Lecturas de tarjeta RFID. Desde el firmware 0.6 el RFID solo se usa en
+  /// el modo local (Bluetooth); en remoto la autenticación es el login.
+  Future<List<RfidAccess>> rfidAccesses({int limit = 20});
 
   Future<void> close();
 }

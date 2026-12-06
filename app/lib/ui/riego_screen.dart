@@ -4,13 +4,16 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../config.dart';
+import '../data/ble_repository.dart';
 import '../data/models.dart';
 import '../state/providers.dart';
 import '../theme.dart';
 import 'panel_screen.dart';
 import 'widgets.dart';
 
-/// Acción principal: control de riego (RPC al ESP32 y atributos compartidos).
+/// Acción principal: control de riego.
+/// - Remoto (internet): RPC por ThingsBoard, sin tarjeta (basta el login).
+/// - Local (Bluetooth): comandos directos al ESP32, solo con tarjeta RFID.
 class RiegoScreen extends ConsumerStatefulWidget {
   const RiegoScreen({super.key});
   @override
@@ -42,7 +45,8 @@ class _RiegoScreenState extends ConsumerState<RiegoScreen> {
     });
   }
 
-  Future<void> _run(
+  /// Ejecuta un comando y muestra el resultado. Regresa true si funcionó.
+  Future<bool> _run(
     Future<void> Function() action, {
     required String ok,
     IconData icon = Icons.check_circle_rounded,
@@ -50,8 +54,10 @@ class _RiegoScreenState extends ConsumerState<RiegoScreen> {
     try {
       await action();
       if (mounted) toast(context, ok, icon: icon);
+      return true;
     } catch (e) {
       if (mounted) toast(context, '$e', icon: Icons.error_rounded, error: true);
+      return false;
     }
   }
 
@@ -68,22 +74,24 @@ class _RiegoScreenState extends ConsumerState<RiegoScreen> {
     );
     if (!yes) return;
     setState(() => _busyZone.add(zone));
-    await _run(
+    final done = await _run(
       () => ref.read(repoProvider).setIrrigation(zone, true, dur),
       ok: 'Zona $zone: riego iniciado por $dur s',
       icon: Icons.water_drop_rounded,
     );
+    if (done) ref.read(irrigationTimersProvider.notifier).start(zone, dur);
     if (visitor) _startCooldown();
     if (mounted) setState(() => _busyZone.remove(zone));
   }
 
   Future<void> _stop(int zone) async {
     setState(() => _busyZone.add(zone));
-    await _run(
+    final done = await _run(
       () => ref.read(repoProvider).setIrrigation(zone, false, 1),
       ok: 'Zona $zone: riego detenido',
       icon: Icons.stop_circle_rounded,
     );
+    if (done) ref.read(irrigationTimersProvider.notifier).stop(zone);
     if (mounted) setState(() => _busyZone.remove(zone));
   }
 
@@ -112,21 +120,29 @@ class _RiegoScreenState extends ConsumerState<RiegoScreen> {
     final t = ref.watch(telemetryProvider).value ?? Telemetry.empty;
     final online = ref.watch(nodeOnlineProvider);
     final visitor = ref.watch(isVisitorProvider);
+    final local = ref.watch(isLocalProvider);
+    // En modo local los comandos solo se aceptan con tarjeta RFID.
+    final authorized =
+        !local || (ref.watch(localStatusProvider).value?.authorized ?? false);
     final th = _threshold ?? t.threshold.toDouble();
     final wait = _cooldownLeft;
-    final canIrrigate = online && wait == 0;
+    final canSettings = authorized && (!local || online);
+    final canIrrigate = online && authorized && wait == 0;
 
     return Scaffold(
       appBar: header(
         'Control de riego',
         visitor
             ? 'Modo visitante · feria de ciencias'
-            : 'Comandos enviados al ESP32 por RPC',
+            : local
+            ? 'Por Bluetooth · los comandos piden tarjeta RFID'
+            : 'Comandos enviados al ESP32 por internet',
       ),
       body: ListView(
         padding: const EdgeInsets.all(AppSpace.s4),
         children: [
           const OfflineBanner(),
+          const LocalAccessCard(),
           if (visitor) ...[
             InfoBanner(
               icon: Icons.emoji_people_rounded,
@@ -165,7 +181,7 @@ class _RiegoScreenState extends ConsumerState<RiegoScreen> {
                     ),
                   ],
                   selected: {t.mode},
-                  onSelectionChanged: _busyMode
+                  onSelectionChanged: _busyMode || !canSettings
                       ? null
                       : (s) => _setMode(s.first),
                 ),
@@ -190,7 +206,9 @@ class _RiegoScreenState extends ConsumerState<RiegoScreen> {
                     divisions: 80,
                     value: th.clamp(10, 90),
                     label: '${th.round()} %',
-                    onChanged: (v) => setState(() => _threshold = v),
+                    onChanged: canSettings
+                        ? (v) => setState(() => _threshold = v)
+                        : null,
                     onChangeEnd: (v) async {
                       await _run(
                         () => ref.read(repoProvider).setThreshold(v.round()),
@@ -223,6 +241,7 @@ class _RiegoScreenState extends ConsumerState<RiegoScreen> {
               ),
             ),
           ],
+          const IrrigationCountdown(),
           for (final zone in [1, 2]) ...[
             const SizedBox(height: AppSpace.s3),
             SectionCard(
@@ -256,7 +275,8 @@ class _RiegoScreenState extends ConsumerState<RiegoScreen> {
                           width: 1.5,
                         ),
                       ),
-                      onPressed: online && !_busyZone.contains(zone)
+                      onPressed:
+                          online && authorized && !_busyZone.contains(zone)
                           ? () => _stop(zone)
                           : null,
                       child: const Text('Detener'),
@@ -274,6 +294,263 @@ class _RiegoScreenState extends ConsumerState<RiegoScreen> {
           ),
         ],
       ),
+    );
+  }
+}
+
+String _mmss(Duration d) {
+  final s = d.inSeconds < 0 ? 0 : d.inSeconds;
+  return '${s ~/ 60}:${(s % 60).toString().padLeft(2, '0')}';
+}
+
+/// Cuenta regresiva del riego en curso (debajo de la duración).
+///
+/// La cuenta la lleva el teléfono desde que el nodo aceptó el comando, así
+/// que sigue avanzando aunque se pierda la conexión; el ESP32 cierra la
+/// válvula a tiempo por su cuenta y al reconectar la telemetría lo confirma.
+class IrrigationCountdown extends ConsumerStatefulWidget {
+  const IrrigationCountdown({super.key});
+  @override
+  ConsumerState<IrrigationCountdown> createState() =>
+      _IrrigationCountdownState();
+}
+
+class _IrrigationCountdownState extends ConsumerState<IrrigationCountdown> {
+  late final Timer _tick;
+
+  @override
+  void initState() {
+    super.initState();
+    _tick = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted) setState(() {});
+    });
+  }
+
+  @override
+  void dispose() {
+    _tick.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final timers = ref.watch(irrigationTimersProvider);
+    final t = ref.watch(telemetryProvider).value ?? Telemetry.empty;
+    final online = ref.watch(nodeOnlineProvider);
+    final now = DateTime.now();
+    final rows = <Widget>[];
+    final finished = <int>[];
+
+    for (final zone in [1, 2]) {
+      final timer = timers[zone];
+      final open = t.valve(zone);
+      if (timer != null) {
+        final elapsed = now.difference(timer.start);
+        final left = timer.end.difference(now);
+        // Terminó: el nodo ya reportó la válvula cerrada (o pasó mucho tiempo).
+        if ((!open && elapsed.inSeconds > 15 && online) ||
+            now.isAfter(timer.end.add(const Duration(minutes: 3)))) {
+          finished.add(zone);
+          continue;
+        }
+        final ms = timer.total.inMilliseconds;
+        rows.add(
+          _CountdownRow(
+            zone: zone,
+            title: left.isNegative
+                ? 'Tiempo cumplido'
+                : 'Quedan ${_mmss(left)} de ${_mmss(timer.total)}',
+            subtitle: left.isNegative
+                ? online
+                      ? 'Esperando que el nodo confirme el cierre de la válvula…'
+                      : 'El ESP32 cierra la válvula por su cuenta; se confirmará al recuperar la conexión.'
+                : 'Inició a las ${TimeOfDay.fromDateTime(timer.start).format(context)}',
+            progress: ms == 0 ? 1 : elapsed.inMilliseconds / ms,
+          ),
+        );
+      } else if (open) {
+        rows.add(
+          _CountdownRow(
+            zone: zone,
+            title: t.mode == 'auto'
+                ? 'Riego automático en curso'
+                : 'Regando (iniciado fuera de esta app)',
+            subtitle: 'El nodo lo apaga solo al llegar a la humedad o al tiempo límite.',
+          ),
+        );
+      }
+    }
+    if (finished.isNotEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        for (final z in finished) {
+          ref.read(irrigationTimersProvider.notifier).stop(z);
+        }
+      });
+    }
+    if (rows.isEmpty) return const SizedBox.shrink();
+
+    return Padding(
+      padding: const EdgeInsets.only(top: AppSpace.s3),
+      child: SectionCard(
+        title: 'Riego en curso',
+        trailing: online
+            ? null
+            : const StatusChip(
+                'Sin conexión',
+                kind: ChipKind.error,
+                icon: Icons.cloud_off_rounded,
+              ),
+        child: Column(
+          children: [
+            for (var i = 0; i < rows.length; i++) ...[
+              if (i > 0) const Divider(height: AppSpace.s4),
+              rows[i],
+            ],
+            if (!online) ...[
+              const SizedBox(height: AppSpace.s2),
+              const Text(
+                'El contador sigue en el teléfono aunque no haya red.',
+                style: TextStyle(fontSize: 12, color: AppColors.texto2),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _CountdownRow extends StatelessWidget {
+  final int zone;
+  final String title;
+  final String subtitle;
+  final double? progress; // null = sin tiempo conocido
+  const _CountdownRow({
+    required this.zone,
+    required this.title,
+    required this.subtitle,
+    this.progress,
+  });
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Row(
+        children: [
+          const Icon(Icons.timer_outlined, size: 18, color: AppColors.azul),
+          const SizedBox(width: 6),
+          Text(
+            'Zona $zone',
+            style: const TextStyle(fontWeight: FontWeight.w700),
+          ),
+          const SizedBox(width: AppSpace.s2),
+          Expanded(
+            child: Text(
+              title,
+              textAlign: TextAlign.end,
+              style: const TextStyle(
+                fontWeight: FontWeight.w700,
+                color: AppColors.azul,
+                fontFeatures: [FontFeature.tabularFigures()],
+              ),
+            ),
+          ),
+        ],
+      ),
+      const SizedBox(height: AppSpace.s2),
+      ClipRRect(
+        borderRadius: BorderRadius.circular(4),
+        child: LinearProgressIndicator(
+          value: progress?.clamp(0, 1),
+          minHeight: 8,
+          color: AppColors.azul,
+          backgroundColor: AppColors.borde,
+        ),
+      ),
+      const SizedBox(height: 4),
+      Text(
+        subtitle,
+        style: const TextStyle(fontSize: 12, color: AppColors.texto2),
+      ),
+    ],
+  );
+}
+
+/// Modo local: estado del Bluetooth y de la tarjeta RFID.
+class LocalAccessCard extends ConsumerStatefulWidget {
+  const LocalAccessCard({super.key});
+  @override
+  ConsumerState<LocalAccessCard> createState() => _LocalAccessCardState();
+}
+
+class _LocalAccessCardState extends ConsumerState<LocalAccessCard> {
+  late final Timer _tick;
+  bool _reconnecting = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _tick = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted &&
+          (ref.read(localStatusProvider).value?.authorized ?? false)) {
+        setState(() {});
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _tick.cancel();
+    super.dispose();
+  }
+
+  Future<void> _reconnect() async {
+    final repo = ref.read(repoProvider);
+    if (repo is! BleRepository || _reconnecting) return;
+    setState(() => _reconnecting = true);
+    try {
+      await repo.reconnect();
+      if (mounted) toast(context, 'Conectado de nuevo por Bluetooth');
+    } catch (e) {
+      if (mounted) toast(context, '$e', icon: Icons.error_rounded, error: true);
+    }
+    if (mounted) setState(() => _reconnecting = false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final st = ref.watch(localStatusProvider).value;
+    if (st == null) return const SizedBox.shrink();
+    final Widget banner;
+    if (!st.connected) {
+      banner = InfoBanner(
+        icon: Icons.bluetooth_disabled_rounded,
+        kind: ChipKind.error,
+        title: _reconnecting ? 'Reconectando…' : 'Bluetooth desconectado',
+        text: 'Se cerró la sesión de la tarjeta. Acércate al nodo y toca aquí para reconectar.',
+        onTap: _reconnect,
+      );
+    } else if (!st.authorized) {
+      banner = const InfoBanner(
+        icon: Icons.contactless_rounded,
+        title: 'Pasa tu tarjeta por el lector',
+        text: 'Conectado por Bluetooth. Puedes ver los sensores; para regar o cambiar ajustes pasa una tarjeta RFID autorizada.',
+      );
+    } else {
+      final left = Duration(seconds: st.secondsLeft(DateTime.now()));
+      banner = InfoBanner(
+        icon: Icons.lock_open_rounded,
+        kind: ChipKind.info,
+        title: 'Control local habilitado',
+        text:
+            '${st.cardUid == null ? 'Tarjeta autorizada' : 'Tarjeta ${st.cardUid}'} · '
+            'la sesión se cierra en ${_mmss(left)} (se renueva con cada comando).',
+      );
+    }
+    return Padding(
+      padding: const EdgeInsets.only(bottom: AppSpace.s3),
+      child: banner,
     );
   }
 }

@@ -9,6 +9,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../config.dart';
+import '../data/ble_connect.dart';
+import '../data/ble_repository.dart';
 import '../data/demo_repository.dart';
 import '../data/local_cache.dart';
 import '../data/models.dart';
@@ -88,8 +90,25 @@ class AuthController extends AsyncNotifier<HuertaRepository?> {
   void demo({bool visitor = false}) =>
       state = AsyncData(DemoRepository(isVisitor: visitor));
 
+  /// Modo local: busca el nodo por Bluetooth y se conecta (sin internet).
+  /// No toca la sesión de ThingsBoard guardada: al salir del modo local se
+  /// vuelve a ella.
+  Future<void> local() async {
+    final link = await connectBle();
+    final prev = state.value;
+    state = AsyncData(BleRepository(link, reconnect: connectBle));
+    unawaited(prev?.close().catchError((_) {}));
+  }
+
   Future<void> logout() async {
     final repo = state.value;
+    if (repo != null && repo.isLocal) {
+      // Sale del modo local: desconecta el Bluetooth y regresa a la sesión
+      // remota guardada (o al login si no había).
+      unawaited(repo.close().catchError((_) {}));
+      ref.invalidateSelf();
+      return;
+    }
     state = const AsyncData(null); // primero sale a la pantalla de login
     unawaited(repo?.close().catchError((_) {}));
     try {
@@ -114,6 +133,65 @@ final repoProvider = Provider<HuertaRepository>((ref) {
 final isVisitorProvider = Provider<bool>(
   (ref) => ref.watch(repoProvider).isVisitor,
 );
+
+// ----------------------------------------------------- modo local (BLE) ---
+
+/// true si este teléfono puede usar el modo local por Bluetooth.
+final bleAvailableProvider = FutureProvider<bool>((_) => bleAvailable());
+
+final isLocalProvider = Provider<bool>(
+  (ref) => ref.watch(repoProvider).isLocal,
+);
+
+/// Conexión Bluetooth y sesión RFID (null fuera del modo local).
+final localStatusProvider = StreamProvider<LocalStatus?>((ref) {
+  final repo = ref.watch(repoProvider);
+  return repo is BleRepository ? repo.status() : Stream.value(null);
+});
+
+/// Avisos del lector RFID en modo local (tarjeta aceptada, denegada...).
+final localEventsProvider = StreamProvider<LocalEvent>((ref) {
+  final repo = ref.watch(repoProvider);
+  return repo is BleRepository ? repo.events() : const Stream.empty();
+});
+
+// ------------------------------------------------- contador de riego ---
+
+/// Riego en curso iniciado desde la app: cuándo empezó y cuándo termina.
+class IrrigationTimer {
+  final DateTime start;
+  final DateTime end;
+  const IrrigationTimer(this.start, this.end);
+  Duration get total => end.difference(start);
+}
+
+/// Lleva la cuenta regresiva de cada zona en el teléfono. Sigue contando
+/// aunque se pierda la conexión: el ESP32 apaga la válvula a tiempo por su
+/// cuenta, y al reconectar la telemetría confirma que se cerró.
+class IrrigationTimersController extends Notifier<Map<int, IrrigationTimer>> {
+  @override
+  Map<int, IrrigationTimer> build() {
+    ref.watch(
+      authProvider.select((a) => a.value),
+    ); // se reinicia al cambiar de sesión
+    return const {};
+  }
+
+  void start(int zone, int seconds, {DateTime? now}) {
+    final t = now ?? DateTime.now();
+    state = {
+      ...state,
+      zone: IrrigationTimer(t, t.add(Duration(seconds: seconds))),
+    };
+  }
+
+  void stop(int zone) => state = {...state}..remove(zone);
+}
+
+final irrigationTimersProvider =
+    NotifierProvider<IrrigationTimersController, Map<int, IrrigationTimer>>(
+      IrrigationTimersController.new,
+    );
 
 // ------------------------------------------------------------- telemetría ---
 
@@ -229,46 +307,3 @@ final irrigationEventsProvider =
 final rfidAccessProvider = FutureProvider<List<RfidAccess>>(
   (ref) => ref.watch(repoProvider).rfidAccesses(),
 );
-
-// --------------------------------------------------------------- tarjetas ---
-
-class RfidCardsController extends AsyncNotifier<List<RfidCard>> {
-  @override
-  Future<List<RfidCard>> build() => ref.watch(repoProvider).rfidCards();
-
-  Future<void> _save(List<RfidCard> cards) async {
-    await ref.read(repoProvider).saveRfidCards(cards);
-    state = AsyncData(cards);
-  }
-
-  Future<void> add(RfidCard card) async {
-    final current = state.value ?? await future;
-    if (current.any((c) => c.uid == card.uid)) {
-      throw AppException('La tarjeta ${card.uid} ya está registrada');
-    }
-    await _save([...current, card]);
-  }
-
-  Future<void> toggle(String uid) async {
-    final current = state.value ?? const [];
-    await _save([
-      for (final c in current) c.uid == uid ? c.copyWith(active: !c.active) : c,
-    ]);
-  }
-
-  Future<void> remove(String uid) async {
-    final current = state.value ?? const [];
-    await _save(current.where((c) => c.uid != uid).toList());
-  }
-}
-
-final rfidCardsProvider =
-    AsyncNotifierProvider<RfidCardsController, List<RfidCard>>(
-      RfidCardsController.new,
-    );
-
-/// Nombre del encargado dueño de un UID (para mostrar en el historial).
-final cardNameProvider = Provider.family<String?, String>((ref, uid) {
-  final cards = ref.watch(rfidCardsProvider).value ?? const [];
-  return cards.where((c) => c.uid == uid).firstOrNull?.name;
-});

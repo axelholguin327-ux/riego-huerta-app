@@ -38,6 +38,21 @@ class _AlarmasScreenState extends ConsumerState<AlarmasScreen> {
       appBar: header('Alarmas', 'Generadas por el Rule Engine'),
       body: Column(
         children: [
+          if (ref.watch(isLocalProvider))
+            const Padding(
+              padding: EdgeInsets.fromLTRB(
+                AppSpace.s4,
+                AppSpace.s4,
+                AppSpace.s4,
+                0,
+              ),
+              child: InfoBanner(
+                icon: Icons.cloud_off_rounded,
+                kind: ChipKind.info,
+                title: 'Alarmas no disponibles en modo local',
+                text: 'Las genera ThingsBoard; se ven al volver a entrar con internet.',
+              ),
+            ),
           Padding(
             padding: const EdgeInsets.fromLTRB(
               AppSpace.s4,

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../config.dart';
+import '../data/models.dart';
 import '../state/providers.dart';
 import '../theme.dart';
 
@@ -15,7 +16,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   final _form = GlobalKey<FormState>();
   final _email = TextEditingController();
   final _pass = TextEditingController();
-  bool _hide = true, _busy = false;
+  bool _hide = true, _busy = false, _searching = false;
   String? _error;
 
   Future<void> _visitor() async {
@@ -45,9 +46,37 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
           .read(authProvider.notifier)
           .login(_email.text.trim(), _pass.text);
     } catch (e) {
-      if (mounted) setState(() => _error = '$e');
+      final noNet = e is AppException && e.network;
+      final ble = ref.read(bleAvailableProvider).value ?? false;
+      if (mounted) {
+        setState(
+          () => _error = noNet && ble
+              ? '$e\n¿Estás junto al sistema sin internet? Usa el modo local por Bluetooth.'
+              : '$e',
+        );
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _local() async {
+    setState(() {
+      _busy = true;
+      _searching = true;
+      _error = null;
+    });
+    try {
+      await ref.read(authProvider.notifier).local();
+    } catch (e) {
+      if (mounted) setState(() => _error = '$e');
+    } finally {
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _searching = false;
+        });
+      }
     }
   }
 
@@ -219,6 +248,25 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                                       Icons.emoji_people_rounded,
                                     ),
                                     label: const Text('Entrar como visitante'),
+                                  ),
+                                ],
+                                if (ref.watch(bleAvailableProvider).value ??
+                                    false) ...[
+                                  const SizedBox(height: AppSpace.s3),
+                                  OutlinedButton.icon(
+                                    onPressed: _busy ? null : _local,
+                                    icon: _searching
+                                        ? const SizedBox(
+                                            width: 18,
+                                            height: 18,
+                                            child: CircularProgressIndicator(
+                                              strokeWidth: 2,
+                                            ),
+                                          )
+                                        : const Icon(Icons.bluetooth_rounded),
+                                    label: Text(
+                                      _searching ? 'Buscando el nodo…' : 'Modo local (Bluetooth, sin internet)',
+                                    ),
                                   ),
                                 ],
                                 const SizedBox(height: AppSpace.s2),

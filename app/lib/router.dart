@@ -11,6 +11,7 @@ import 'ui/login_screen.dart';
 import 'ui/mas_screens.dart';
 import 'ui/panel_screen.dart';
 import 'ui/riego_screen.dart';
+import 'ui/widgets.dart';
 
 /// Avisa al router cuando cambia la sesión para redirigir (login ↔ panel).
 class _AuthListenable extends ChangeNotifier {
@@ -96,16 +97,6 @@ final routerProvider = Provider<GoRouter>((ref) {
                     path: 'dispositivo',
                     builder: (_, _) => const DispositivoScreen(),
                   ),
-                  GoRoute(
-                    path: 'rfid',
-                    builder: (_, _) => const RfidScreen(),
-                    routes: [
-                      GoRoute(
-                        path: 'nueva',
-                        builder: (_, _) => const RfidNuevaScreen(),
-                      ),
-                    ],
-                  ),
                 ],
               ),
             ],
@@ -124,6 +115,35 @@ class _Shell extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final alarms = ref.watch(activeAlarmsProvider).length;
+    // Modo local: avisos del lector RFID en cualquier pantalla.
+    ref.listen(localEventsProvider, (_, next) {
+      final e = next.value;
+      if (e == null) return;
+      final (msg, icon, error) = switch (e.action) {
+        'session_open' => (
+          'Tarjeta autorizada: control local habilitado',
+          Icons.lock_open_rounded,
+          false,
+        ),
+        'denied' => (
+          'Tarjeta no autorizada${e.uid == null ? '' : ' (${e.uid})'}',
+          Icons.block_rounded,
+          true,
+        ),
+        'session_close' => (
+          'Sesión local cerrada con la tarjeta',
+          Icons.lock_rounded,
+          false,
+        ),
+        'session_expired' => (
+          'Se acabó el tiempo de la sesión: pasa tu tarjeta otra vez',
+          Icons.lock_clock_rounded,
+          true,
+        ),
+        _ => (null, null, false),
+      };
+      if (msg != null) toast(context, msg, icon: icon!, error: error);
+    });
     return Scaffold(
       body: shell,
       bottomNavigationBar: NavigationBar(

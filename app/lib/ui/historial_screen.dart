@@ -22,10 +22,16 @@ class _HistorialScreenState extends ConsumerState<HistorialScreen> {
     final history = ref.watch(soilHistoryProvider(_range));
     final events = ref.watch(irrigationEventsProvider(_range));
     final access = ref.watch(rfidAccessProvider);
+    final local = ref.watch(isLocalProvider);
     final threshold = ref.watch(telemetryProvider).value?.threshold ?? 50;
 
     return Scaffold(
-      appBar: header('Historial', 'Telemetría, riegos y accesos RFID'),
+      appBar: header(
+        'Historial',
+        local
+            ? 'Recibido por Bluetooth desde que te conectaste'
+            : 'Telemetría y riegos guardados en ThingsBoard',
+      ),
       body: RefreshIndicator(
         onRefresh: () async {
           ref.invalidate(soilHistoryProvider(_range));
@@ -71,21 +77,25 @@ class _HistorialScreenState extends ConsumerState<HistorialScreen> {
                 ),
               ),
             ),
-            const SizedBox(height: AppSpace.s3),
-            SectionCard(
-              title: 'Accesos RFID',
-              child: access.when(
-                loading: () => const LinearProgressIndicator(),
-                error: (e, _) => ErrorView(
-                  e,
-                  onRetry: () => ref.invalidate(rfidAccessProvider),
-                ),
-                data: (list) => DividedList(
-                  empty: 'Aún no se ha leído ninguna tarjeta',
-                  children: [for (final a in list.take(8)) _AccessRow(a)],
+            // El RFID solo se usa en modo local (firmware 0.6): en remoto la
+            // autenticación es el inicio de sesión.
+            if (local) ...[
+              const SizedBox(height: AppSpace.s3),
+              SectionCard(
+                title: 'Tarjetas RFID (esta conexión)',
+                child: access.when(
+                  loading: () => const LinearProgressIndicator(),
+                  error: (e, _) => ErrorView(
+                    e,
+                    onRetry: () => ref.invalidate(rfidAccessProvider),
+                  ),
+                  data: (list) => DividedList(
+                    empty: 'Aún no se ha leído ninguna tarjeta',
+                    children: [for (final a in list.take(8)) _AccessRow(a)],
+                  ),
                 ),
               ),
-            ),
+            ],
             const SizedBox(height: AppSpace.s3),
             SectionCard(
               title: 'Eventos de riego',
@@ -118,21 +128,20 @@ class _HistorialScreenState extends ConsumerState<HistorialScreen> {
   }
 }
 
-class _AccessRow extends ConsumerWidget {
+class _AccessRow extends StatelessWidget {
   final RfidAccess a;
   const _AccessRow(this.a);
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final name = ref.watch(cardNameProvider(a.uid));
+  Widget build(BuildContext context) {
     return ListRow(
       leading: StatusIcon(
         a.authorized ? Icons.check_rounded : Icons.close_rounded,
         kind: a.authorized ? ChipKind.ok : ChipKind.error,
       ),
-      title: name == null ? a.uid : '${a.uid} · $name',
+      title: a.uid,
       subtitle: a.authorized
-          ? 'Riego manual · Zona ${a.zone ?? 1}'
-          : 'Tarjeta denegada',
+          ? 'Control local habilitado'
+          : 'Tarjeta no autorizada',
       trailing: Text(
         shortDate(a.ts),
         style: const TextStyle(fontSize: 12, color: AppColors.texto2),

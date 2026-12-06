@@ -285,9 +285,6 @@ void main() {
         ev.where((e) => e.zone == 1).single.duration,
         const Duration(seconds: 60),
       );
-
-      final cards = await repo.rfidCards();
-      expect(cards.single.uid, 'SIM00001');
     });
   });
 
@@ -419,10 +416,12 @@ void main() {
       tester.view.devicePixelRatio = 2.75;
       addTearDown(tester.view.reset);
 
-      await tester.pumpWidget(ProviderScope(
-        overrides: [authProvider.overrideWith(_VisitorAuth.new)],
-        child: const HuertaApp(),
-      ));
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [authProvider.overrideWith(_VisitorAuth.new)],
+          child: const HuertaApp(),
+        ),
+      );
       await tester.pump(const Duration(milliseconds: 300));
       await tester.pump(const Duration(milliseconds: 300));
       expect(find.text('¡Bienvenido a la huerta!'), findsOneWidget);
@@ -446,7 +445,9 @@ void main() {
       expect(find.text('Salir del modo visitante'), findsOneWidget);
 
       // Cierra el repositorio demo y desmonta la app para detener los temporizadores.
-      final container = ProviderScope.containerOf(tester.element(find.byType(HuertaApp)));
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(HuertaApp)),
+      );
       unawaited(container.read(repoProvider).close());
       await tester.pumpWidget(const SizedBox());
       await tester.pump(const Duration(seconds: 1));

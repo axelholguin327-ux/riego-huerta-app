@@ -37,10 +37,6 @@ class DemoRepository implements HuertaRepository {
   final _access = <RfidAccess>[];
   final _alarms = <AlarmItem>[];
   final _openStart = <int, DateTime>{};
-  var _cards = <RfidCard>[
-    const RfidCard(uid: 'SIM00001', name: 'Axel Holguín', zones: [1, 2]),
-    const RfidCard(uid: 'SIM00002', name: 'Daniel Varela', zones: [2]),
-  ];
 
   @override
   String get userName => isVisitor ? 'Visitante' : 'Usuario demo';
@@ -48,6 +44,8 @@ class DemoRepository implements HuertaRepository {
   String get userEmail => isVisitor ? 'visitante@huerta.mx' : 'demo@huerta.mx';
   @override
   bool get isDemo => true;
+  @override
+  bool get isLocal => false;
 
   bool _on(int z) => _offAt[z] != null;
 
@@ -183,25 +181,6 @@ class DemoRepository implements HuertaRepository {
     if (!_ctrl.isClosed) _ctrl.add(_state);
   }
 
-  /// Simula acercar una tarjeta al lector RC522 (para el registro).
-  void simulateCard(String uid) {
-    final card = _cards.where((c) => c.uid == uid && c.active).firstOrNull;
-    _rfidUid = uid;
-    _rfidOk = card != null;
-    _rfidAt = DateTime.now();
-    _access.insert(
-      0,
-      RfidAccess(
-        ts: _rfidAt!,
-        uid: uid,
-        authorized: card != null,
-        zone: card?.zones.first,
-      ),
-    );
-    if (card != null) _setZone(card.zones.first, true, 30);
-    _ctrl.add(_state);
-  }
-
   Future<void> _delay() => Future.delayed(const Duration(milliseconds: 600));
 
   @override
@@ -291,15 +270,6 @@ class DemoRepository implements HuertaRepository {
   @override
   Future<List<RfidAccess>> rfidAccesses({int limit = 20}) async =>
       _access.take(limit).toList();
-
-  @override
-  Future<List<RfidCard>> rfidCards() async => List.of(_cards);
-
-  @override
-  Future<void> saveRfidCards(List<RfidCard> cards) async {
-    await _delay();
-    _cards = List.of(cards);
-  }
 
   @override
   Future<void> close() async {
