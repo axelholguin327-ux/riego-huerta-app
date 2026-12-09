@@ -15,7 +15,13 @@
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
 
-$email = Read-Host 'Correo del usuario visitante (Enter para omitir)'
+# Pide el correo hasta que sea válido (evita que se cuele texto pegado por error).
+do {
+  $email = (Read-Host 'Correo del usuario visitante (Enter para omitir)').Trim()
+  $ok = (-not $email) -or ($email -match '^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$')
+  if (-not $ok) { Write-Host "  '$email' no es un correo válido. Escribe solo el correo, por ejemplo iot27793+feria@gmail.com" -ForegroundColor Yellow }
+} until ($ok)
+if ($email) { Write-Host "  Usando el correo: $email" -ForegroundColor Green }
 $defines = @()
 if ($email) {
   $secure = Read-Host 'Contraseña del usuario visitante' -AsSecureString
